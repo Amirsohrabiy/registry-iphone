@@ -198,6 +198,19 @@ nav.tabs button.sel{color:var(--blue)}
  background:#1c2739;color:#fff;border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;
  box-shadow:0 6px 24px rgba(0,0,0,.4);cursor:pointer}
 #activeBar .grow{flex:1;min-width:0}
+#mirrorBtn{border:1.5px solid var(--blue-line);background:#fff;color:var(--blue-dark);white-space:nowrap;
+ border-radius:99px;padding:8px 14px;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit}
+#mirror{position:fixed;inset:0;z-index:80;background:#0b1e3a;color:#fff;display:flex;
+ flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+#mirrorTop{display:flex;align-items:center;gap:10px}
+#mirrorTop b{font-size:18px;flex:1}
+#mirrorStatus{font-size:14.5px;line-height:1.8;opacity:.95;margin:8px 2px;min-height:26px}
+#mirrorStage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
+#mirrorImg{max-width:100%;max-height:100%;border-radius:14px;background:#000;touch-action:none}
+#mirrorBar{display:flex;gap:10px;justify-content:center;margin-top:12px}
+#mirrorBar button{flex:1;max-width:130px;border:none;border-radius:14px;padding:14px 6px;
+ background:rgba(255,255,255,.16);color:#fff;font-weight:800;font-size:16px;cursor:pointer;font-family:inherit}
+#mirrorBar button:active{background:rgba(255,255,255,.32)}
 #toast{
   position:fixed; top:calc(12px + env(safe-area-inset-top)); left:14px; right:14px; z-index:90;
   background:#fff; border:1.5px solid var(--blue-line); border-radius:16px;
@@ -217,7 +230,7 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۲٫۰</div>
+    <div class="muted">نسخه ۱٫۳٫۰</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
@@ -232,9 +245,10 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۲٫۰</div>
+      <div class="ver">نسخه ۱٫۳٫۰</div>
+      <span id="pill" class="pill" style="margin-top:6px"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
     </div>
-    <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
+    <button id="mirrorBtn" type="button">🪞 میرور صفحه اندروید</button>
   </header>
 
   <main>
@@ -358,6 +372,20 @@ nav.tabs button.sel{color:var(--blue)}
     <div><button id="endBtn" class="roundbtn red">✕</button><div class="cap">پایان تماس</div></div>
   </div>
   <div id="incomingMsg"></div>
+</div>
+
+<!-- mirror viewer (v1.3.0) -->
+<div id="mirror" class="hidden">
+  <div id="mirrorTop"><b>🪞 میرور صفحه اندروید</b>
+    <button id="mirrorClose" type="button" style="border:none;border-radius:12px;padding:10px 16px;background:#ff3b30;color:#fff;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit">بستن ✕</button>
+  </div>
+  <div id="mirrorStatus">در حال درخواست تصویر از گوشی اندروید…</div>
+  <div id="mirrorStage"><img id="mirrorImg" alt="صفحهٔ گوشی اندروید"></div>
+  <div id="mirrorBar">
+    <button id="mirrorBack" type="button">↩️ برگشت</button>
+    <button id="mirrorHome" type="button">🏠 خانه</button>
+    <button id="mirrorRecents" type="button">🗂️ برنامه‌ها</button>
+  </div>
 </div>
 
 <!-- confirm modal -->
@@ -618,14 +646,14 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۲٫۰ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۳٫۰ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
   const REQ_TIMEOUT_MS = 12000, PAIR_TIMEOUT_MS = 60000;
   const PING_MS = 8000, CONNECTED_MS = 35000;
@@ -1136,7 +1164,14 @@ const RB = (() => {
         break;
       }
       case "audio.bridge.frame": playRemoteFrame(p); break;
+      case "mirror.frame": onMirrorFrame(p); break;
+      case "mirror.state": onMirrorState(p); break;
       case "audio.bridge.state":
+        // v1.2.1: real Android diagnostic (route/source/raw RMS/mic
+        // permission) every ~2 s — guidance below uses only this.
+        if (p.code === "level" || p.route || p.micGranted !== undefined) {
+          talk.diag = p; talk.diagAt = Date.now(); updateAudioMeter();
+        }
         if (p.error) {
           // v1.2.0: an Android-side error (e.g. its mic permission)
           // must NOT kill listening: keep talk on, show the reason on
@@ -1605,7 +1640,8 @@ const RB = (() => {
                  node: null, srcNode: null, gain: null, limiter: null, playAt: 0, buf: [],
                  listenOnly: false, micOn: false, userStopped: false, gen: 0,
                  framesReceived: 0, lastFrameAt: 0, startedAt: 0, remoteLevel: 0,
-                 lastError: "", republishTimer: null, meterTimer: null };
+                 lastError: "", republishTimer: null, meterTimer: null,
+                 diag: null, diagAt: 0, remoteRms: 0 };
   /* ----- v1.2.0 pure audio helpers (unit-tested) ----- */
   const AUDIO_GAIN_DEFAULT = 1.8, AUDIO_GAIN_SPEAKER = 2.6, AUDIO_GAIN_MAX = 3;
   const AUDIO_REPUBLISH_MS = 5000, AUDIO_NO_FRAME_MS = 4000;
@@ -1622,30 +1658,75 @@ const RB = (() => {
   }
   const smoothLevel = (prev, next) =>
     Math.max(0, Math.min(1, Math.max(next || 0, (prev || 0) * 0.82)));
-  // off | waiting (<4 s, no frames yet) | receiving | none (>=4 s silence)
+  // off | waiting | receiving | silent (frames but ~zero level) | none
   function audioDiagState(t, now) {
     if (!t || !t.on) return "off";
     const at = now || Date.now();
-    if (t.framesReceived > 0 && at - (t.lastFrameAt || 0) < AUDIO_NO_FRAME_MS)
+    if (t.framesReceived > 0 && at - (t.lastFrameAt || 0) < AUDIO_NO_FRAME_MS) {
+      // Frames flowing but near-zero level = silent pickup, not OK.
+      const d = t.diag;
+      if (t.framesReceived >= 5 && (t.remoteLevel || 0) < 0.02 &&
+          d && Number(d.rms) < 30) return "silent";
       return "receiving";
+    }
     const since = t.framesReceived > 0 ? (t.lastFrameAt || t.startedAt || at)
                                        : (t.startedAt || at);
     return at - since >= AUDIO_NO_FRAME_MS ? "none" : "waiting";
   }
+  const routeFa = (r) => ({ speaker: "بلندگو", earpiece: "گوشی (earpiece)",
+    bluetooth: "بلوتوث", wired_headset: "هدفون سیمی", streaming: "پخش جریانی" }[r] || r || "نامشخص");
+  // One factual line from Android's own report; never guesses.
+  function diagFacts(t) {
+    const d = (t && t.diag) || null;
+    if (!d) return "";
+    const bits = ["مسیر صدا: " + routeFa(d.route)];
+    if (d.source) bits.push("منبع میکروفون: " + d.source);
+    if (d.rms !== undefined && d.rms !== null)
+      bits.push("سطح صدای میکروفون: " + faNum(Math.round(Number(d.rms) || 0)));
+    if (d.micGranted === true) bits.push("مجوز میکروفون: داده شده ✓");
+    if (d.micGranted === false) bits.push("مجوز میکروفون: داده نشده ✗");
+    return bits.join("، ");
+  }
   function audioDiagText(state, t) {
     t = t || {};
-    if (state === "receiving")
-      return { title: "🔊 صدا در حال دریافت است",
-               diag: t.listenOnly
-                 ? "میکروفون آیفون وصل نیست؛ فقط می‌شنوی. برای حرف زدن، در تنظیمات سافاری اجازهٔ میکروفون را بده."
-                 : "" };
-    if (state === "none")
+    const d = t.diag || null, facts = diagFacts(t);
+    if (state === "receiving" || state === "silent") {
+      const quiet = state === "silent";
+      return { title: quiet ? "🔇 صدا می‌رسد ولی خیلی ضعیف است" : "🔊 صدا در حال دریافت است",
+               diag: [facts,
+                 quiet && d && d.route === "earpiece"
+                   ? "بلندگوی گوشی اندروید روشن نشده است؛ روی همان گوشی در صفحهٔ تماس بلندگو را بزن، یا در برنامهٔ اندروید «برنامه پیش‌فرض تماس» را فعال کن تا خودش روشن کند."
+                   : quiet
+                     ? "اگر طرف مقابل دارد حرف می‌زند و سطح صدا نزدیک صفر می‌ماند، گوشی اندروید صدای تماس را به برنامه نمی‌دهد؛ در برنامهٔ اندروید «تست میکروفون» را انجام بده."
+                     : "",
+                 t.listenOnly
+                   ? "میکروفون آیفون وصل نیست؛ فقط می‌شنوی. برای حرف زدن، در تنظیمات سافاری اجازهٔ میکروفون را بده."
+                   : ""].filter(Boolean).join(" ") };
+    }
+    if (state === "none") {
+      // Guidance from Android's real report only (v1.2.1): the old
+      // text always blamed mic permission even when it was granted.
+      let why;
+      if (d && d.micGranted === false)
+        why = "مجوز میکروفون در برنامهٔ اندروید داده نشده است؛ در بخش «مجوزها» آن را بده.";
+      else if (d && d.route === "earpiece")
+        why = "بلندگوی گوشی اندروید روشن نشده (مسیر صدا گوشی است)، پس میکروفون صدای طرف مقابل را نمی‌گیرد." +
+          (d.defaultDialer === false
+            ? " در برنامهٔ اندروید «برنامه پیش‌فرض تماس» را فعال کن تا بلندگو خودش روشن شود، یا روی گوشی اندروید در صفحهٔ تماس بلندگو را دستی بزن."
+            : " روی گوشی اندروید در صفحهٔ تماس بلندگو را دستی بزن.");
+      else if (d && d.route === "speaker" && Number(d.rms) < 30)
+        why = "بلندگو روشن است و مجوز میکروفون هم داده شده، ولی میکروفون گوشی اندروید تقریباً هیچ صدایی نمی‌گیرد. در برنامهٔ اندروید «تست میکروفون» را انجام بده؛ اگر تست سالم بود، این گوشی هنگام تماس صدا را به برنامه نمی‌دهد و این راه روی آن جواب نمی‌دهد.";
+      else if (d)
+        why = "گوشی اندروید صدا می‌گیرد ولی فریم صدا به آیفون نمی‌رسد؛ اینترنت هر دو گوشی را بررسی کن. درخواست صدا هر ۵ ثانیه خودکار تکرار می‌شود.";
+      else
+        why = "هنوز گزارشی از گوشی اندروید نرسیده است؛ برنامهٔ اندروید باز و «متصل» باشد. درخواست صدا هر ۵ ثانیه خودکار تکرار می‌شود.";
       return { title: "🔇 صدایی نمی‌رسد",
-               diag: (t.lastError ? t.lastError + " " : "") +
-                 "در برنامهٔ اندروید مجوز میکروفون را بده، گوشی اندروید را از حالت بی‌صدا دربیار و صدای بلندگویش را زیاد کن؛ درخواست صدا هر ۵ ثانیه خودکار تکرار می‌شود." };
+               diag: [facts, why].filter(Boolean).join(" — ") };
+    }
     if (state === "waiting")
       return { title: "در انتظار رسیدن صدا…",
-               diag: t.listenOnly ? "میکروفون آیفون وصل نیست؛ فقط شنیدن روشن است." : "" };
+               diag: [facts, t.listenOnly ? "میکروفون آیفون وصل نیست؛ فقط شنیدن روشن است." : ""]
+                 .filter(Boolean).join(" ") };
     return { title: "صدای تماس خاموش است",
              diag: "برای شنیدن و حرف زدن با آیفون، دکمهٔ «صحبت با آیفون» را بزن." };
   }
@@ -1668,7 +1749,7 @@ const RB = (() => {
     if (title) title.textContent = txt.title;
     if (diag) diag.textContent = txt.diag;
     if (fill && fill.style)
-      fill.style.width = Math.round((state === "receiving" ? talk.remoteLevel : 0) * 100) + "%";
+      fill.style.width = Math.round(((state === "receiving" || state === "silent") ? talk.remoteLevel : 0) * 100) + "%";
   }
   function renderTalkBtn() {
     const b = $("talkBtn"); if (!b) return;
@@ -1726,8 +1807,9 @@ const RB = (() => {
     // meter + diagnostic reflect what actually arrived.
     talk.framesReceived += 1;
     talk.lastFrameAt = Date.now();
-    talk.remoteLevel = smoothLevel(talk.remoteLevel, frameLevel(samples).level);
-    if (talk.republishTimer) { clearInterval(talk.republishTimer); talk.republishTimer = null; }
+    const fl = frameLevel(samples);
+    talk.remoteLevel = smoothLevel(talk.remoteLevel, fl.level);
+    talk.remoteRms = fl.rms;
     updateAudioMeter();
     if (!talk.ctx) return;
     if (talk.ctx.resume) talk.ctx.resume().catch(() => {});
@@ -1745,10 +1827,14 @@ const RB = (() => {
     // Android may start late (or refuse until its mic permission /
     // speaker route is ready): re-ask every 5 s until frames arrive.
     talk.republishTimer = unrefTimer(setInterval(() => {
-      if (!talk.on || talk.framesReceived > 0) {
+      if (!talk.on) {
         clearInterval(talk.republishTimer); talk.republishTimer = null; return;
       }
-      publish("audio.bridge.start", {}).catch(() => {});
+      // Re-ask when no frames yet OR frames stalled >4 s (bridge can
+      // drop when the call connects); Android start is idempotent.
+      if (!talk.framesReceived ||
+          Date.now() - (talk.lastFrameAt || 0) >= AUDIO_NO_FRAME_MS)
+        publish("audio.bridge.start", {}).catch(() => {});
     }, AUDIO_REPUBLISH_MS));
     if (talk.meterTimer) clearInterval(talk.meterTimer);
     talk.meterTimer = unrefTimer(setInterval(() => {
@@ -1794,7 +1880,8 @@ const RB = (() => {
     talk.listenOnly = !stream;
     talk.playAt = 0; talk.buf = []; talk.muted = false;
     talk.framesReceived = 0; talk.lastFrameAt = 0; talk.remoteLevel = 0;
-    talk.lastError = ""; talk.startedAt = Date.now(); talk.on = true;
+    talk.lastError = ""; talk.diag = null; talk.diagAt = 0; talk.remoteRms = 0;
+    talk.startedAt = Date.now(); talk.on = true;
     ensureAudioCtx();
     if (stream && talk.ctx) {
       try {
@@ -1871,6 +1958,114 @@ const RB = (() => {
       b.innerHTML = '<span class="ic">' + (talk.speaker ? "🔊" : "🔈") + '</span><span class="lb">بلندگو</span>'; }
     toast(talk.speaker ? "بلندگو روشن شد؛ صدای طرف مقابل روی آیفون بلندتر پخش می‌شود."
                        : "بلندگو خاموش شد.", "");
+  }
+
+
+  /* ---------- screen mirror viewer (v1.3.0) ----------
+   * JPEG frames from Android over the same encrypted relay; tap and
+   * swipe map to normalized coordinates for its accessibility
+   * gestures. Closing the viewer pauses the stream (Android keeps
+   * the projection, so reopening needs no new grant). */
+  const mirror = { open: false, frames: 0, lastFrameAt: 0,
+                   heartbeatTimer: null, down: null, state: "" };
+  // Map a pointer position inside the rendered <img> (object-fit
+  // contain letterboxing included via natural aspect) to 0..1
+  // screen coordinates; null when the tap lands on the letterbox.
+  function mirrorMapPoint(clientX, clientY, rect, naturalW, naturalH) {
+    if (!rect || !rect.width || !rect.height) return null;
+    let w = rect.width, h = rect.height, x0 = rect.left, y0 = rect.top;
+    if (naturalW > 0 && naturalH > 0) {
+      const scale = Math.min(rect.width / naturalW, rect.height / naturalH);
+      w = naturalW * scale; h = naturalH * scale;
+      x0 = rect.left + (rect.width - w) / 2;
+      y0 = rect.top + (rect.height - h) / 2;
+    }
+    const x = (clientX - x0) / w, y = (clientY - y0) / h;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x, y };
+  }
+  function mirrorStateText(p) {
+    p = p || {};
+    if (p.state === "permission_needed" || p.state === "permission_denied")
+      return "روی گوشی اندروید اجازهٔ میرور را بزن؛ پنجرهٔ اجازه روی همان گوشی است. " +
+        "اگر پنجره‌ای نیست، در برنامهٔ اندروید بخش «🪞 میرور صفحه اندروید» دکمهٔ «دادن اجازه میرور» را بزن.";
+    if (p.state === "accessibility_needed")
+      return "تصویر می‌آید، ولی کنترل لمسی فعال نیست؛ در برنامهٔ اندروید بخش «🪞 میرور صفحه اندروید» دکمهٔ «فعال‌کردن کنترل لمسی» را بزن.";
+    if (p.state === "running")
+      return "متصل است 🪞 روی تصویر ضربه بزن یا بکش. صفحه‌های بانکی و امن سیاه دیده می‌شوند.";
+    if (p.state === "paused" || p.state === "stopped")
+      return "میرور متوقف است.";
+    return p.message || "در حال درخواست تصویر از گوشی اندروید…";
+  }
+  function setMirrorStatus(text) {
+    const el = $("mirrorStatus"); if (el) el.textContent = text;
+  }
+  function onMirrorFrame(p) {
+    if (!mirror.open || !p.jpeg) return;
+    mirror.frames += 1; mirror.lastFrameAt = Date.now();
+    const img = $("mirrorImg");
+    if (img) img.src = "data:image/jpeg;base64," + p.jpeg;
+    if (mirror.state !== "running") {
+      mirror.state = "running";
+      setMirrorStatus(mirrorStateText({ state: "running" }));
+    }
+  }
+  function onMirrorState(p) {
+    mirror.state = p.state || "";
+    if (mirror.open) setMirrorStatus(mirrorStateText(p));
+  }
+  function openMirror() {
+    mirror.open = true; mirror.frames = 0; mirror.state = "";
+    const box = $("mirror"); if (box) box.classList.remove("hidden");
+    setMirrorStatus("در حال درخواست تصویر از گوشی اندروید… اگر اجازه نداده‌ای، روی گوشی اندروید اجازهٔ میرور را بزن.");
+    publish("mirror.start", {}).catch(() => {});
+    if (mirror.heartbeatTimer) clearInterval(mirror.heartbeatTimer);
+    mirror.heartbeatTimer = unrefTimer(setInterval(() => {
+      if (!mirror.open) { clearInterval(mirror.heartbeatTimer);
+        mirror.heartbeatTimer = null; return; }
+      publish("mirror.start", { heartbeat: true }).catch(() => {});
+    }, 8000));
+  }
+  function closeMirror() {
+    mirror.open = false;
+    if (mirror.heartbeatTimer) { clearInterval(mirror.heartbeatTimer);
+      mirror.heartbeatTimer = null; }
+    const box = $("mirror"); if (box) box.classList.add("hidden");
+    publish("mirror.stop", {}).catch(() => {});
+  }
+  function mirrorInput(payload) {
+    if (!mirror.open) return;
+    publish("mirror.input", payload).catch(() => {});
+  }
+  function bindMirror() {
+    const btn = $("mirrorBtn"); if (btn) btn.onclick = openMirror;
+    const close = $("mirrorClose"); if (close) close.onclick = closeMirror;
+    const back = $("mirrorBack");
+    if (back) back.onclick = () => mirrorInput({ action: "back" });
+    const home = $("mirrorHome");
+    if (home) home.onclick = () => mirrorInput({ action: "home" });
+    const recents = $("mirrorRecents");
+    if (recents) recents.onclick = () => mirrorInput({ action: "recents" });
+    const img = $("mirrorImg");
+    if (!img || !img.addEventListener) return;
+    const point = (e) => mirrorMapPoint(e.clientX, e.clientY,
+      img.getBoundingClientRect(), img.naturalWidth, img.naturalHeight);
+    img.addEventListener("pointerdown", (e) => {
+      mirror.down = point(e); e.preventDefault();
+    });
+    img.addEventListener("pointerup", (e) => {
+      const up = point(e), down = mirror.down;
+      mirror.down = null;
+      if (!down || !up) return;
+      const dx = up.x - down.x, dy = up.y - down.y;
+      if (dx * dx + dy * dy < 0.0009)
+        mirrorInput({ action: "tap", x: up.x, y: up.y });
+      else
+        mirrorInput({ action: "swipe", x1: down.x, y1: down.y,
+                      x2: up.x, y2: up.y, durationMs: 280 });
+      e.preventDefault();
+    });
+    img.addEventListener("pointercancel", () => { mirror.down = null; });
   }
 
   /* ---------- tabs / init ---------- */
@@ -2021,6 +2216,7 @@ const RB = (() => {
     };
     // status
     $("checkBtn").onclick = checkConnection;
+    bindMirror();
     $("unpairBtn").onclick = () => {
       if (confirm("جفت‌سازی حذف شود؟ برای وصل شدن دوباره باید کد تازه وارد کنی.")) unpair();
     };
@@ -2055,7 +2251,8 @@ const RB = (() => {
            handleEvent, pcmToB64, b64ToPcm, loadStored, storePairing, fmtDur, DTMF, renderCall,
            persistPairing, isStandalone, _mq: MQ, _state: S, _talk: talk,
            startTalk, stopTalk, playRemoteFrame, frameLevel, smoothLevel,
-           clampGain, audioDiagState, audioDiagText, shouldAutoStartTalk,
+           clampGain, audioDiagState, audioDiagText, diagFacts, routeFa, shouldAutoStartTalk,
+           mirrorMapPoint, mirrorStateText, openMirror, closeMirror, _mirror: mirror,
            AUDIO_GAIN_DEFAULT, AUDIO_GAIN_SPEAKER, AUDIO_GAIN_MAX,
            AUDIO_REPUBLISH_MS, AUDIO_NO_FRAME_MS };
 })();
