@@ -188,6 +188,14 @@ nav.tabs button.sel{color:var(--blue)}
 }
 #activeBar .grow{flex:1; min-width:0}
 #activeBar .btn{background:var(--red); min-height:46px; padding:9px 18px}
+#callScreen .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;width:min(340px,90vw)}
+#callScreen .ctl{border:none;border-radius:18px;padding:14px 6px;background:rgba(255,255,255,.18);color:#fff;font-weight:700;font-size:15px;cursor:pointer;min-height:64px}
+#callScreen .ctl.sel{background:#fff;color:var(--blue-dark)}
+#callScreen .ctl:disabled{opacity:.5}
+#callTimer{font-size:22px;font-weight:800;direction:ltr}
+#dtmfPad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:min(300px,86vw);margin-top:16px;direction:ltr}
+#dtmfPad button{border:none;border-radius:50%;width:64px;height:64px;margin:auto;background:rgba(255,255,255,.2);color:#fff;font-size:26px;font-weight:800;cursor:pointer}
+#activeBar{cursor:pointer}
 #toast{
   position:fixed; top:calc(12px + env(safe-area-inset-top)); left:14px; right:14px; z-index:90;
   background:#fff; border:1.5px solid var(--blue-line); border-radius:16px;
@@ -207,7 +215,7 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۰٫۸</div>
+    <div class="muted">نسخه ۱٫۰٫۹</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
@@ -222,7 +230,7 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۰٫۸</div>
+      <div class="ver">نسخه ۱٫۰٫۹</div>
     </div>
     <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
   </header>
@@ -307,9 +315,7 @@ nav.tabs button.sel{color:var(--blue)}
 
   <div id="activeBar" class="hidden">
     <div class="grow"><b id="activeWho" class="ltr"></b><div id="activeState" style="font-size:14px;opacity:.9"></div></div>
-    <button id="talkBtn" class="btn" style="background:#1f9d55">🎙️ صحبت با آیفون</button>
-    <button id="muteBtn" class="btn hidden" style="background:#5b7fa6">🔇 بی‌صدا</button>
-    <button id="endBtn" class="btn">پایان</button>
+    <span style="font-weight:800">باز کردن تماس ‹</span>
   </div>
 
   <nav class="tabs" id="tabBar">
@@ -320,14 +326,27 @@ nav.tabs button.sel{color:var(--blue)}
   </nav>
 </div>
 
-<!-- incoming call -->
+<!-- full call screen: incoming + active -->
 <div id="incoming" class="overlay hidden">
-  <div class="sub">📞 تماس ورودی</div>
+  <div class="sub" id="callKind">📞 تماس ورودی</div>
   <div class="who ltr" id="incomingWho"></div>
   <div class="sub" id="incomingSim"></div>
-  <div class="actions">
+  <div class="sub" id="callStateTxt"></div>
+  <div id="callTimer" class="hidden">۰۰:۰۰</div>
+  <div class="grid" id="callGrid">
+    <button class="ctl" id="speakerBtn">🔊<br>بلندگو</button>
+    <button class="ctl" id="muteBtn">🔇<br>بی‌صدا</button>
+    <button class="ctl" id="keypadBtn">⌨️<br>صفحه‌کلید</button>
+    <button class="ctl" id="talkBtn" style="grid-column:1/4;background:#1f9d55">🎙️ صحبت با آیفون</button>
+  </div>
+  <div id="dtmfPad" class="hidden"></div>
+  <div class="actions" id="ringActions">
     <div><button id="rejectBtn" class="roundbtn red">✕</button><div class="cap">رد کن</div></div>
     <div><button id="answerBtn" class="roundbtn green">📞</button><div class="cap">پاسخ بده</div></div>
+  </div>
+  <div class="actions hidden" id="activeActions">
+    <div><button id="endBtn" class="roundbtn red">✕</button><div class="cap">پایان تماس</div></div>
+    <div><button id="minBtn" class="roundbtn" style="background:rgba(255,255,255,.25)">⌄</button><div class="cap">کوچک کن</div></div>
   </div>
   <div id="incomingMsg" style="margin-top:18px;font-weight:700"></div>
 </div>
@@ -590,17 +609,17 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۰٫۸ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۰٫۹ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.0.8";
+  const VERSION = "1.0.9";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
-  const REQ_TIMEOUT_MS = 20000, PAIR_TIMEOUT_MS = 60000;
-  const PING_MS = 25000, CONNECTED_MS = 90000;
+  const REQ_TIMEOUT_MS = 12000, PAIR_TIMEOUT_MS = 60000;
+  const PING_MS = 8000, CONNECTED_MS = 35000;
 
   /* ---------- pure helpers ---------- */
   const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -674,7 +693,7 @@ const RB = (() => {
     lastSeq: 0, outSeq: 0, simSlot: 0, lastEventTime: 0,
     status: null, lastSeenAt: 0, sms: [], calls: [],
     smsLoaded: false, callsLoaded: false,
-    call: null, // {number, state, direction}
+    call: null, callScreenOpen: false, seenSeqs: new Set(), // {number,state,direction,since,activeSince}
     es: null, esBackoff: 2000, pingTimer: null, tickTimer: null,
     assembler: createAssembler(), pending: new Map(), checkWaiters: [],
     publishChain: Promise.resolve(), started: false,
@@ -842,9 +861,9 @@ const RB = (() => {
         const timer = setTimeout(() => {
           if (!settled) { settled = true;
             reject(new Error("mqtt publish timeout")); }
-        }, 15000);
-        const done = () => { if (!settled) { settled = true;
-          clearTimeout(timer); resolve(); } };
+        }, 6000);
+        const done = (ok) => { if (!settled) { settled = true;
+          clearTimeout(timer); ok === false ? reject(new Error("mqtt down")) : resolve(); } };
         if (!this.conns.length) { clearTimeout(timer);
           reject(new Error("no websocket")); return; }
         this.conns.forEach((c) => c.publish(topic, body, retain, done));
@@ -899,7 +918,10 @@ const RB = (() => {
     onDown() {
       this.up = false; this.connecting = false;
       clearInterval(this.pingTimer);
-      this.acks.clear();
+      // Fail pending acks fast instead of hanging commands 15 s;
+      // other brokers may still ack first (MQ.publish settles once).
+      const pending = [...this.acks.values()]; this.acks.clear();
+      pending.forEach((cb) => { try { cb(false); } catch {} });
       this.schedule();
     }
     schedule() {
@@ -923,7 +945,7 @@ const RB = (() => {
           clearInterval(this.pingTimer);
           this.pingTimer = setInterval(() => {
             if (this.up) try { this.ws.send(mqttPing()); } catch {}
-          }, 30000);
+          }, 15000);
           for (const topic of MQ.handlers.keys()) this.subscribe(topic);
           const queued = this.outbox; this.outbox = [];
           queued.forEach((q) => this.sendPublish(q));
@@ -945,6 +967,7 @@ const RB = (() => {
       const item = { topic, body, retain, onAck };
       if (this.up) this.sendPublish(item);
       else if (retain || this.outbox.length < 50) this.outbox.push(item);
+      else if (item.onAck) item.onAck(false);
     }
     sendPublish(item) {
       const pid = this.nextPid();
@@ -956,13 +979,19 @@ const RB = (() => {
 
   async function post(topic, body) { return MQ.publish(topic, body, false); }
   // Seal + publish one event; serialized so seq order is preserved.
+  let persistTimer = null;
+  function persistSoon() { // localStorage writes are slow on iOS; batch them
+    if (persistTimer) return;
+    persistTimer = setTimeout(() => { persistTimer = null; persistPairing(); }, 800);
+  }
   function publish(type, payload) {
     const run = async () => {
-      S.outSeq += 1; LS.set("outSeq", S.outSeq); persistPairing();
+      S.outSeq += 1; LS.set("outSeq", S.outSeq); persistSoon();
       const env = PB.sealEnvelope(S.key, S.iphoneId, S.androidId, S.outSeq, type, payload || {});
-      for (const wire of chunkMessage(JSON.stringify(env)))
-        await post(S.topics.i2a, wire);
+      await Promise.all(chunkMessage(JSON.stringify(env)).map((w) => post(S.topics.i2a, w)));
     };
+    // Audio frames (10/s) must never queue commands behind them.
+    if (type === "audio.bridge.frame") return run().catch(() => {});
     const p = S.publishChain.then(run, run);
     S.publishChain = p.catch(() => {});
     return p;
@@ -975,10 +1004,15 @@ const RB = (() => {
     if (full === null) return;
     let env; try { env = JSON.parse(full); } catch { return; }
     if (!env || env.v !== 1 || typeof env.seq !== "number") return;
-    if (env.seq <= S.lastSeq) return; // replay / duplicate guard
+    // Brokers deliver duplicates AND out of order: a monotonic
+    // seq<=lastSeq guard silently dropped real events (history
+    // responses, call states) that arrived after a later seq.
+    if (S.seenSeqs.has(env.seq) || env.seq < S.lastSeq - 2000) return;
     let ev;
     try { ev = PB.openEnvelope(S.key, env); } catch { return; } // not ours / tampered
-    S.lastSeq = env.seq; LS.set("lastSeq", env.seq); persistPairing();
+    S.seenSeqs.add(env.seq);
+    if (S.seenSeqs.size > 4000) S.seenSeqs.delete(S.seenSeqs.values().next().value);
+    if (env.seq > S.lastSeq) { S.lastSeq = env.seq; LS.set("lastSeq", env.seq); persistSoon(); }
     handleEvent(ev.type, ev.payload || {});
   }
   let relaySubscribed = false;
@@ -1045,8 +1079,8 @@ const RB = (() => {
       case "sms.send.result": break; // late update after timeout: nothing to do
       case "call.incoming":
         S.lastSeenAt = now; updatePill();
-        S.call = { number: p.number || "", state: "ringing", direction: "incoming", simLabel: p.simLabel || "" };
-        renderCall(); break;
+        S.call = { number: p.number || "", name: p.name || "", state: "ringing", direction: "incoming", simLabel: p.simLabel || "", since: now };
+        S.callScreenOpen = true; renderCall(); break;
       case "call.state": {
         S.lastSeenAt = now; updatePill();
         if (p.state === "action_sent" || p.state === "action_failed") {
@@ -1056,7 +1090,7 @@ const RB = (() => {
         // ends (v1.0.6 web ignored it, so the bar never cleared).
         if (["idle", "disconnected", "failed", "disconnecting"].includes(p.state)) {
           const wasCall = !!S.call;
-          S.call = null; stopTalk(true); settleCallEnded();
+          S.call = null; S.callScreenOpen = false; stopTalk(true); settleCallEnded();
           if (wasCall) refreshCalls(true);
         } else if (p.state === "ringing") {
           if (!S.call || S.call.state === "ringing")
@@ -1068,10 +1102,11 @@ const RB = (() => {
           const rank = { new: 0, dialing: 1, connecting: 2, holding: 3, active: 4 };
           const cur = S.call && rank[S.call.state] !== undefined ? rank[S.call.state] : -1;
           if (rank[p.state] >= cur)
-            S.call = { number: p.number || (S.call && S.call.number) || "", state: p.state,
+            S.call = { number: p.number || (S.call && S.call.number) || "", name: p.name || (S.call && S.call.name) || "", state: p.state,
                        direction: p.direction || (S.call && S.call.direction) || "",
                        simLabel: p.simLabel || (S.call && S.call.simLabel) || "",
-                       since: (S.call && S.call.since) || now };
+                       since: (S.call && S.call.since) || now,
+                       activeSince: p.state === "active" ? ((S.call && S.call.activeSince) || now) : (S.call && S.call.activeSince) };
         }
         renderCall(); break;
       }
@@ -1086,13 +1121,13 @@ const RB = (() => {
   }
   function applySmsHistory(p) {
     S.smsLoaded = true;
-    if (p.ok === false) { setMsg("smsListMsg", p.error || "گرفتن پیامک‌ها ناموفق بود.", "err"); }
+    if (p.ok === false) { renderSms(); setMsg("smsListMsg", p.error || "گرفتن پیامک‌ها ناموفق بود.", "err"); renderHomeLatest(); return; }
     S.sms = Array.isArray(p.messages) ? p.messages : [];
     renderSms(); renderHomeLatest();
   }
   function applyCallHistory(p) {
     S.callsLoaded = true;
-    if (p.ok === false) { setMsg("callListMsg", p.error || "گرفتن سابقهٔ تماس ناموفق بود.", "err"); }
+    if (p.ok === false) { renderCalls(); setMsg("callListMsg", p.error || "گرفتن سابقهٔ تماس ناموفق بود.", "err"); renderHomeLatest(); return; }
     S.calls = Array.isArray(p.calls) ? p.calls : [];
     renderCalls(); renderHomeLatest();
   }
@@ -1370,30 +1405,48 @@ const RB = (() => {
     bindCallButtons(el);
   }
   function renderHomeLatest() {
-    if (S.sms.length) { $("homeLatestSms").outerHTML =
-      "<div id='homeLatestSms'>" + smsItemHtml(S.sms[0]) + "</div>"; bindCallButtons($("homeLatestSms")); }
-    if (S.calls.length) { $("homeLatestCall").outerHTML =
-      "<div id='homeLatestCall'>" + callItemHtml(S.calls[0]) + "</div>"; bindCallButtons($("homeLatestCall")); }
+    const a = $("homeLatestSms"), b = $("homeLatestCall");
+    if (a) { a.className = S.sms.length ? "" : "empty";
+      a.innerHTML = S.sms.length ? smsItemHtml(S.sms[0]) : "هنوز پیامکی نرسیده است.";
+      bindCallButtons(a); }
+    if (b) { b.className = S.calls.length ? "" : "empty";
+      b.innerHTML = S.calls.length ? callItemHtml(S.calls[0]) : "هنوز تماسی ثبت نشده است.";
+      bindCallButtons(b); }
   }
   const CALL_STATE_FA = { ringing: "در حال زنگ خوردن…", dialing: "در حال شماره‌گیری…",
     connecting: "در حال وصل شدن…", active: "در حال مکالمه", holding: "در انتظار", new: "در حال آماده‌سازی…" };
+  const fmtDur = (ms) => { const t = Math.max(0, Math.floor(ms / 1000));
+    return faNum(String(Math.floor(t / 60)).padStart(2, "0")) + ":" + faNum(String(t % 60).padStart(2, "0")); };
+  let callTick = null;
   function renderCall() {
-    const c = S.call, inc = $("incoming"), bar = $("activeBar");
-    if (c && c.state === "ringing") {
-      $("incomingWho").textContent = c.number || "شمارهٔ ناشناس";
-      $("incomingSim").textContent = c.simLabel || "";
-      inc.classList.remove("hidden"); bar.classList.add("hidden");
-    } else {
-      inc.classList.add("hidden");
-      if (c) {
-        $("activeWho").textContent = c.number || "";
-        let label = CALL_STATE_FA[c.state] || c.state;
-        if (c.state === "dialing" && c.verified && Date.now() - (c.since || 0) > 8000)
-          label = "تماس در جریان است";
-        $("activeState").textContent = label + (c.simLabel ? " · " + c.simLabel : "");
-        bar.classList.remove("hidden");
-      } else bar.classList.add("hidden");
-    }
+    const c = S.call, scr = $("incoming"), bar = $("activeBar");
+    if (!scr || !bar) return;
+    clearInterval(callTick); callTick = null;
+    if (!c) { scr.classList.add("hidden"); bar.classList.add("hidden"); return; }
+    const ringing = c.state === "ringing";
+    const who = c.name ? c.name + " · " + (c.number || "") : (c.number || "شمارهٔ ناشناس");
+    $("incomingWho").textContent = who;
+    $("callKind").textContent = ringing ? "📞 تماس ورودی"
+      : c.direction === "outgoing" ? "📞 تماس خروجی" : "📞 تماس";
+    $("incomingSim").textContent = c.simLabel || "";
+    let label = CALL_STATE_FA[c.state] || c.state;
+    if (c.state === "dialing" && c.verified && Date.now() - (c.since || 0) > 8000)
+      label = "تماس در جریان است";
+    $("callStateTxt").textContent = label;
+    $("ringActions").classList.toggle("hidden", !ringing);
+    $("activeActions").classList.toggle("hidden", ringing);
+    $("callGrid").classList.toggle("hidden", ringing);
+    const timer = $("callTimer");
+    if (c.state === "active" && c.activeSince) {
+      timer.classList.remove("hidden");
+      const upd = () => { timer.textContent = fmtDur(Date.now() - c.activeSince); };
+      upd(); callTick = setInterval(upd, 1000);
+    } else timer.classList.add("hidden");
+    const showScreen = ringing || S.callScreenOpen;
+    scr.classList.toggle("hidden", !showScreen);
+    bar.classList.toggle("hidden", showScreen);
+    $("activeWho").textContent = who;
+    $("activeState").textContent = label + (c.simLabel ? " · " + c.simLabel : "");
   }
 
   /* ---------- actions ---------- */
@@ -1412,16 +1465,17 @@ const RB = (() => {
       .finally(done);
   }
   async function sendSms() {
-    const to = $("smsTo").value.trim(), body = $("smsBody").value.trim();
+    const to = $("smsTo").value.replace(/[\s-]/g, ""), body = $("smsBody").value.trim();
+    const simSlot = S.simSlot;
     if (!to) return setMsg("smsMsg", "شمارهٔ گیرنده را وارد کن.", "err");
     if (!body) return setMsg("smsMsg", "متن پیامک را بنویس.", "err");
     const done = busy($("smsSendBtn"), "در حال فرستادن…");
     setMsg("smsMsg", "", "");
     try {
       const p = await request("sms.send.request",
-        { to, body, simSlotIndex: S.simSlot }, ["sms.send.result"], (u) => {
+        { to, body, simSlotIndex: simSlot }, ["sms.send.result"], (u) => {
           if (u.status === "dispatched") {
-            setMsg("smsMsg", "پیامک با " + simName(S.simSlot) + " در حال ارسال است…", "info");
+            setMsg("smsMsg", "پیامک با " + simName(simSlot) + " در حال ارسال است…", "info");
             return false; // wait for sent/failed
           }
           return true;
@@ -1443,7 +1497,7 @@ const RB = (() => {
     $("confirmText").innerHTML =
       "<div class='muted'>با " + esc(simName(S.simSlot)) + " تماس گرفته شود؟</div>" +
       "<div class='num ltr'>" + esc(number) + "</div>" +
-      "<div class='muted' style='font-size:14px'>صدای مکالمه روی گوشی اندروید است.</div>";
+      "<div class='muted' style='font-size:14px'>بعد از وصل شدن، با دکمهٔ «صحبت با آیفون» روی همین گوشی حرف بزن.</div>";
     $("confirmModal").classList.remove("hidden");
   }
   async function dial() {
@@ -1454,8 +1508,10 @@ const RB = (() => {
     try {
       const p = await request("call.dial.request",
         { number, simSlotIndex: S.simSlot }, ["call.dial.result"]);
-      if (p.status === "started")
-        setMsg("callMsg", "تماس با " + (p.simLabel || simName(S.simSlot)) + " شروع شد. صدا روی گوشی اندروید است.", "ok");
+      if (p.status === "started") {
+        S.callScreenOpen = true; renderCall();
+        setMsg("callMsg", "تماس با " + (p.simLabel || simName(S.simSlot)) + " شروع شد.", "ok");
+      }
       else setMsg("callMsg", p.error || "تماس شروع نشد؛ شماره و آنتن گوشی اندروید را بررسی کن.", "err");
     } catch (e) { setMsg("callMsg", e.message, "err"); }
     finally { done(); }
@@ -1464,8 +1520,10 @@ const RB = (() => {
     const done = busy($("checkBtn"), "در حال بررسی…");
     setMsg("checkMsg", "", "");
     const seen = new Promise((res) => {
-      S.checkWaiters.push(res);
-      setTimeout(() => res(false), REQ_TIMEOUT_MS);
+      const w = (v) => res(v);
+      S.checkWaiters.push(w);
+      setTimeout(() => { const i = S.checkWaiters.indexOf(w);
+        if (i >= 0) S.checkWaiters.splice(i, 1); res(false); }, REQ_TIMEOUT_MS);
     });
     try {
       await publish("ping", { ts: Date.now() });
@@ -1486,8 +1544,8 @@ const RB = (() => {
       const ok = await callAction(type);
       if (ok) {
         $("incomingMsg").textContent = okText;
-        if (type === "call.reject") { S.call = null; renderCall(); }
-        else if (S.call) { S.call.state = "active"; renderCall(); }
+        if (type === "call.reject") { S.call = null; S.callScreenOpen = false; renderCall(); }
+        else if (S.call) { S.call.state = "active"; S.call.activeSince = Date.now(); S.callScreenOpen = true; renderCall(); }
       } else $("incomingMsg").textContent = "انجام نشد؛ دوباره تلاش کن.";
     } catch (e) { $("incomingMsg").textContent = e.message; }
     finally { done(); }
@@ -1501,8 +1559,8 @@ const RB = (() => {
    * on github.io allows it), batched 100 ms frames out, queued
    * playback in. Quality is acoustic: echo/delay possible, Android
    * phone should sit in a quiet place. Never recorded. */
-  const talk = { on: false, muted: false, ctx: null, stream: null,
-                 node: null, playAt: 0, buf: [] };
+  const talk = { on: false, muted: false, speaker: false, starting: false, ctx: null, stream: null,
+                 node: null, gain: null, playAt: 0, buf: [] };
   function pcmToB64(samples) {
     const bytes = new Uint8Array(samples.length * 2);
     const dv = new DataView(bytes.buffer);
@@ -1527,21 +1585,30 @@ const RB = (() => {
     const buf = talk.ctx.createBuffer(1, samples.length, 16000);
     buf.copyToChannel(samples, 0);
     const src = talk.ctx.createBufferSource(); src.buffer = buf;
-    src.connect(talk.ctx.destination);
+    src.connect(talk.gain || talk.ctx.destination);
+    // Cap queued latency: if we fell >0.6 s behind, drop to live.
+    if (talk.playAt - talk.ctx.currentTime > 0.6) talk.playAt = 0;
     const t = Math.max(talk.ctx.currentTime + 0.05, talk.playAt);
     src.start(t); talk.playAt = t + buf.duration;
   }
   async function startTalk() {
+    if (talk.on || talk.starting) return;
     if (!S.call) return toast("اول تماس باید برقرار باشد.", "");
+    talk.starting = true;
     try {
       talk.stream = await navigator.mediaDevices.getUserMedia(
         { audio: { echoCancellation: true, noiseSuppression: true } });
     } catch {
+      talk.starting = false;
       return toast("دسترسی به میکروفون آیفون داده نشد؛ در تنظیمات سافاری اجازهٔ میکروفون را بده.", "");
     }
+    talk.starting = false;
     talk.ctx = talk.ctx || new (window.AudioContext || window.webkitAudioContext)();
     await talk.ctx.resume().catch(() => {});
     talk.playAt = 0; talk.buf = []; talk.on = true; talk.muted = false;
+    talk.gain = talk.ctx.createGain();
+    talk.gain.gain.value = talk.speaker ? 2.2 : 1;
+    talk.gain.connect(talk.ctx.destination);
     const src = talk.ctx.createMediaStreamSource(talk.stream);
     const node = talk.ctx.createScriptProcessor(4096, 1, 1);
     talk.node = node;
@@ -1559,8 +1626,7 @@ const RB = (() => {
     };
     src.connect(node); node.connect(talk.ctx.destination);
     publish("audio.bridge.start", {}).catch(() => {});
-    $("talkBtn").textContent = "⏹️ قطع صحبت با آیفون";
-    $("muteBtn").classList.remove("hidden");
+    $("talkBtn").innerHTML = "⏹️ قطع صحبت با آیفون"; $("talkBtn").classList.add("sel");
     toast("🎙️ صحبت با آیفون روشن شد؛ گوشی اندروید روی بلندگو می‌رود. کیفیت آزمایشی است و ممکن است پژواک داشته باشد؛ گوشی اندروید را در جای ساکت بگذار.", "");
   }
   function stopTalk(silent) {
@@ -1569,10 +1635,39 @@ const RB = (() => {
     publish("audio.bridge.stop", {}).catch(() => {});
     if (talk.node) { try { talk.node.disconnect(); } catch {} talk.node = null; }
     if (talk.stream) { talk.stream.getTracks().forEach((t) => t.stop()); talk.stream = null; }
-    const b = $("talkBtn"), m = $("muteBtn");
-    if (b) b.textContent = "🎙️ صحبت با آیفون";
-    if (m) m.classList.add("hidden");
+    const b = $("talkBtn");
+    if (b) { b.innerHTML = "🎙️ صحبت با آیفون"; b.classList.remove("sel"); }
     if (!silent) toast("صحبت با آیفون خاموش شد.", "");
+  }
+
+  const DTMF = { "1":[697,1209],"2":[697,1336],"3":[697,1477],"4":[770,1209],
+    "5":[770,1336],"6":[770,1477],"7":[852,1209],"8":[852,1336],"9":[852,1477],
+    "*":[941,1209],"0":[941,1336],"#":[941,1477] };
+  function sendDtmf(k) {
+    const f = DTMF[k]; if (!f) return;
+    const samples = [];
+    for (let i = 0; i < 1600; i++) { const t = i / 16000;
+      samples.push(0.35 * Math.sin(2 * Math.PI * f[0] * t) + 0.35 * Math.sin(2 * Math.PI * f[1] * t)); }
+    if (talk.on) publish("audio.bridge.frame",
+      { pcm: pcmToB64(samples), sampleRate: 16000 }).catch(() => {});
+    else toast("برای فرستادن کلید، اول «صحبت با آیفون» را روشن کن تا صدای کلید به گوشی اندروید برسد.", "");
+    if (talk.ctx) { // audible feedback on iPhone too
+      const buf = talk.ctx.createBuffer(1, samples.length, 16000);
+      buf.copyToChannel(Float32Array.from(samples), 0);
+      const src = talk.ctx.createBufferSource(); src.buffer = buf;
+      src.connect(talk.ctx.destination); src.start();
+    }
+  }
+  function toggleSpeaker() {
+    talk.speaker = !talk.speaker;
+    if (talk.gain) talk.gain.gain.value = talk.speaker ? 2.2 : 1;
+    // Android side: playback volume of your voice on its speaker.
+    publish("audio.bridge.state", { volume: talk.speaker ? 1 : 0.6 }).catch(() => {});
+    const b = $("speakerBtn");
+    if (b) { b.classList.toggle("sel", talk.speaker);
+      b.innerHTML = (talk.speaker ? "🔊" : "🔈") + "<br>بلندگو" + (talk.speaker ? " روشن" : ""); }
+    toast(talk.speaker ? "بلندگو روشن شد؛ صدای طرف مقابل روی آیفون بلندتر پخش می‌شود."
+                       : "بلندگو خاموش شد.", "");
   }
 
   /* ---------- tabs / init ---------- */
@@ -1592,7 +1687,7 @@ const RB = (() => {
     if (S.started) return;
     S.started = true;
     const hello = () => {
-      MQ.reconnectStale(70000);
+      MQ.reconnectStale(20000);
       subscribeRelay();
       publish("ping", { ts: Date.now() }).catch(() => {});
       publish("device.status.request", {}).catch(() => {});
@@ -1604,7 +1699,7 @@ const RB = (() => {
     // plain-language diagnostic whenever Android has been silent.
     S.tickTimer = setInterval(() => {
       updatePill();
-      MQ.reconnectStale(75000);
+      MQ.reconnectStale(40000);
       if (!S.lastSeenAt || Date.now() - S.lastSeenAt > CONNECTED_MS)
         setMsg("connDiag", "در انتظار پاسخ گوشی اندروید… مطمئن شو برنامهٔ اندروید باز است، اینترنت دارد و روی آن نوشته «پاسخ سرور: وصل شد». جفت‌سازی ذخیره شده و لازم نیست دوباره کد وارد کنی؛ به محض برگشتن اینترنت خودش وصل می‌شود.", "err");
       else setMsg("connDiag", "", "");
@@ -1633,7 +1728,12 @@ const RB = (() => {
     };
     // tabs + quick buttons
     document.querySelectorAll("#tabBar button").forEach((b) =>
-      b.onclick = () => showTab(b.dataset.tab));
+      b.onclick = () => { showTab(b.dataset.tab);
+        if (b.dataset.tab === "sms") refreshSms(true);
+        if (b.dataset.tab === "call") refreshCalls(true);
+        if (b.dataset.tab === "status" || b.dataset.tab === "home")
+          publish("device.status.request", {}).catch(() => {});
+      });
     document.querySelectorAll("[data-goto]").forEach((b) =>
       b.onclick = () => showTab(b.dataset.goto));
     // sms / call
@@ -1645,6 +1745,8 @@ const RB = (() => {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = k;
       b.onclick = () => { $("dialNum").value += k; };
+      if (k === "0") { let lt; b.onpointerdown = () => { lt = setTimeout(() => { if (!$("dialNum").value.endsWith("+")) $("dialNum").value += "+"; }, 600); };
+        b.onpointerup = b.onpointerleave = () => clearTimeout(lt); }
       pad.appendChild(b);
     });
     const del = document.createElement("button");
@@ -1659,9 +1761,26 @@ const RB = (() => {
     $("rejectBtn").onclick = (e) => incomingAction("call.reject", e.currentTarget, "تماس رد شد.");
     $("talkBtn").onclick = () => talk.on ? stopTalk(false) : startTalk();
     $("muteBtn").onclick = () => {
+      if (!talk.on) return toast("بی‌صدا وقتی کار می‌کند که «صحبت با آیفون» روشن باشد.", "");
       talk.muted = !talk.muted;
-      $("muteBtn").textContent = talk.muted ? "🎙️ صدا وصل شود" : "🔇 بی‌صدا";
+      $("muteBtn").innerHTML = talk.muted ? "🎙️<br>صدا وصل شود" : "🔇<br>بی‌صدا";
+      $("muteBtn").classList.toggle("sel", talk.muted);
       publish("audio.bridge.state", { muted: talk.muted }).catch(() => {});
+    };
+    $("speakerBtn").onclick = toggleSpeaker;
+    $("keypadBtn").onclick = () => {
+      $("dtmfPad").classList.toggle("hidden");
+      $("keypadBtn").classList.toggle("sel", !$("dtmfPad").classList.contains("hidden"));
+    };
+    ["1","2","3","4","5","6","7","8","9","*","0","#"].forEach((k) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = k; b.onclick = () => sendDtmf(k);
+      $("dtmfPad").appendChild(b);
+    });
+    $("minBtn").onclick = () => { S.callScreenOpen = false; renderCall(); };
+    $("activeBar").onclick = () => { S.callScreenOpen = true; renderCall(); };
+    $("confirmModal").onclick = (e) => {
+      if (e.target === $("confirmModal")) $("confirmModal").classList.add("hidden");
     };
     $("endBtn").onclick = async (e) => {
       const done = busy(e.currentTarget, "در حال پایان…");
@@ -1674,7 +1793,7 @@ const RB = (() => {
           const ended = await Promise.race([waitCallEnded(4000),
             ack.then((ok) => ok ? waitCallEnded(2500) : false)]);
           if (ended || !S.call) {
-            S.call = null; stopTalk(true); renderCall();
+            S.call = null; S.callScreenOpen = false; stopTalk(true); renderCall();
             toast("تماس پایان یافت.", ""); return;
           }
         }
@@ -1715,7 +1834,7 @@ const RB = (() => {
   return { VERSION, normalizeCode, formatCode, pairTopicFor, pairKeyFor, relayTopics,
            mqttConnect, mqttSubscribe, mqttPublish, mqttParse, BROKERS,
            sealPair, openPair, chunkMessage, createAssembler, hex, faNum,
-           handleEvent, pcmToB64, b64ToPcm, loadStored, storePairing,
+           handleEvent, pcmToB64, b64ToPcm, loadStored, storePairing, fmtDur, DTMF, renderCall,
            persistPairing, isStandalone, _mq: MQ, _state: S, _talk: talk };
 })();
 if (typeof window !== "undefined") window.RB = RB;
