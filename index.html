@@ -207,11 +207,12 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۰٫۷</div>
+    <div class="muted">نسخه ۱٫۰٫۸</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
     <button id="pairBtn" class="btn block" disabled>وصل شو</button>
+    <div id="pairGuide"></div>
     <div id="pairMsg"></div>
   </div>
 </section>
@@ -221,7 +222,7 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۰٫۷</div>
+      <div class="ver">نسخه ۱٫۰٫۸</div>
     </div>
     <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
   </header>
@@ -229,6 +230,7 @@ nav.tabs button.sel{color:var(--blue)}
   <main>
     <!-- خانه -->
     <section id="tab-home">
+      <div id="homeGuide"></div>
       <div id="connDiag"></div>
       <div class="card">
         <div class="grid2">
@@ -588,14 +590,14 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۰٫۷ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۰٫۸ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.0.7";
+  const VERSION = "1.0.8";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
   const REQ_TIMEOUT_MS = 20000, PAIR_TIMEOUT_MS = 60000;
   const PING_MS = 25000, CONNECTED_MS = 90000;
@@ -678,15 +680,60 @@ const RB = (() => {
     publishChain: Promise.resolve(), started: false,
   };
 
+  const isStandalone = () => {
+    try {
+      return !!(navigator.standalone ||
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches));
+    } catch { return false; }
+  };
+  function validB64Len(v, n) {
+    try { return typeof v === "string" && PB.b64d(v).length === n; }
+    catch { return false; }
+  }
+  // Pairing is stored as ONE JSON blob (plus legacy per-key copies
+  // for downgrade) and read back after writing: iOS keeps Safari-tab
+  // storage and Home-Screen-icon storage in separate containers, so
+  // pairing in one and reopening in the other looks like "pairing
+  // again" even though nothing was deleted. The UI says so plainly.
+  function persistPairing() {
+    const blob = JSON.stringify({
+      v: 1, priv: S.priv, pub: S.pub, pairId: S.pairId,
+      androidPub: S.androidPub, androidId: S.androidId,
+      iphoneId: S.iphoneId, lastSeq: S.lastSeq, outSeq: S.outSeq,
+      simSlot: S.simSlot, lastEventTime: S.lastEventTime,
+    });
+    LS.set("pairing", blob);
+    LS.set("priv", S.priv); LS.set("pub", S.pub); LS.set("pairId", S.pairId);
+    LS.set("androidPub", S.androidPub); LS.set("androidId", S.androidId);
+    LS.set("iphoneId", S.iphoneId);
+    LS.set("lastSeq", S.lastSeq); LS.set("outSeq", S.outSeq);
+    LS.set("simSlot", S.simSlot); LS.set("lastEventTime", S.lastEventTime);
+    return LS.get("pairing") === blob;
+  }
+  function storePairing() { return persistPairing(); }
   function loadStored() {
-    S.priv = LS.get("priv"); S.pub = LS.get("pub"); S.pairId = LS.get("pairId");
-    S.androidPub = LS.get("androidPub"); S.androidId = LS.get("androidId");
-    S.iphoneId = LS.get("iphoneId");
-    S.lastSeq = +LS.get("lastSeq") || 0; S.outSeq = +LS.get("outSeq") || 0;
-    S.simSlot = LS.get("simSlot") === "1" ? 1 : 0;
-    S.lastEventTime = +LS.get("lastEventTime") || 0;
-    S.paired = !!(S.priv && S.pairId && S.androidPub && S.androidId && S.iphoneId);
-    if (S.paired) deriveSession();
+    let d = null;
+    try { d = JSON.parse(LS.get("pairing") || "null"); } catch { d = null; }
+    if (!d || typeof d !== "object") {
+      d = { priv: LS.get("priv"), pub: LS.get("pub"), pairId: LS.get("pairId"),
+            androidPub: LS.get("androidPub"), androidId: LS.get("androidId"),
+            iphoneId: LS.get("iphoneId"), lastSeq: LS.get("lastSeq"),
+            outSeq: LS.get("outSeq"), simSlot: LS.get("simSlot"),
+            lastEventTime: LS.get("lastEventTime") };
+    }
+    S.priv = d.priv || null; S.pub = d.pub || null; S.pairId = d.pairId || null;
+    S.androidPub = d.androidPub || null; S.androidId = d.androidId || null;
+    S.iphoneId = d.iphoneId || null;
+    S.lastSeq = +d.lastSeq || 0; S.outSeq = +d.outSeq || 0;
+    S.simSlot = String(d.simSlot) === "1" ? 1 : 0;
+    S.lastEventTime = +d.lastEventTime || 0;
+    S.paired = !!(validB64Len(S.priv, 32) && validB64Len(S.androidPub, 32) &&
+                  S.pairId && S.androidId && S.iphoneId);
+    if (S.paired) {
+      try { deriveSession(); }
+      catch { S.paired = false; S.key = null; S.topics = null; }
+    }
+    if (S.paired) persistPairing(); // migrate legacy keys to the blob
     return S.paired;
   }
   function deriveSession() {
@@ -697,11 +744,6 @@ const RB = (() => {
     // v1.0.5 used the raw secret here, so the phones published and
     // subscribed on different topics and never met. Keep in sync.
     S.topics = relayTopics(S.key);
-  }
-  function storePairing() {
-    LS.set("priv", S.priv); LS.set("pub", S.pub); LS.set("pairId", S.pairId);
-    LS.set("androidPub", S.androidPub); LS.set("androidId", S.androidId);
-    LS.set("iphoneId", S.iphoneId);
   }
 
   /* ---------- transport: MQTT over WebSocket (v1.0.6) ----------
@@ -808,6 +850,16 @@ const RB = (() => {
         this.conns.forEach((c) => c.publish(topic, body, retain, done));
       });
     },
+    // iOS suspends WebSockets when the page is backgrounded/locked;
+    // the socket can look open while dead. Force a fresh connection
+    // (handlers/topics are kept and re-subscribed on CONNACK).
+    reconnectStale(maxAgeMs) {
+      this.ensure();
+      const now = Date.now();
+      this.conns.forEach((c) => {
+        if (!c.up || now - (c.lastDataAt || 0) > maxAgeMs) c.forceReconnect();
+      });
+    },
     dispatch(topic, payload) {
       const set = this.handlers.get(topic);
       if (set) [...set].forEach((fn) => { try { fn(payload); } catch {} });
@@ -819,12 +871,23 @@ const RB = (() => {
       this.buf = new Uint8Array(0); this.pid = 1;
       this.acks = new Map(); this.outbox = [];
       this.backoff = 1000; this.pingTimer = null;
+      this.lastDataAt = 0; this.reconnectTimer = null; this.connecting = false;
     }
     nextPid() { this.pid = (this.pid % 65535) + 1; return this.pid; }
+    forceReconnect() {
+      this.backoff = 1000;
+      clearTimeout(this.reconnectTimer); this.reconnectTimer = null;
+      const old = this.ws; this.ws = null; this.up = false; this.connecting = false;
+      clearInterval(this.pingTimer); this.acks.clear();
+      if (old) { try { old.onclose = null; old.onerror = null; old.close(); } catch {} }
+      this.connect();
+    }
     connect() {
+      if (this.connecting || this.up) return;
+      this.connecting = true;
       let ws;
       try { ws = new WebSocket(this.url, "mqtt"); }
-      catch { this.schedule(); return; }
+      catch { this.connecting = false; this.schedule(); return; }
       this.ws = ws; ws.binaryType = "arraybuffer";
       ws.onopen = () => {
         try { ws.send(mqttConnect(newId("rb1-"))); } catch {}
@@ -834,7 +897,7 @@ const RB = (() => {
       ws.onerror = () => { try { ws.close(); } catch {} };
     }
     onDown() {
-      this.up = false;
+      this.up = false; this.connecting = false;
       clearInterval(this.pingTimer);
       this.acks.clear();
       this.schedule();
@@ -842,9 +905,11 @@ const RB = (() => {
     schedule() {
       const wait = this.backoff;
       this.backoff = Math.min(this.backoff * 2, 30000);
-      setTimeout(() => this.connect(), wait + Math.random() * 500);
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => this.connect(), wait + Math.random() * 500);
     }
     onData(chunk) {
+      this.lastDataAt = Date.now();
       const buf = new Uint8Array(this.buf.length + chunk.length);
       buf.set(this.buf); buf.set(chunk, this.buf.length);
       this.buf = buf;
@@ -854,7 +919,7 @@ const RB = (() => {
         if (!pkt) return;
         this.buf = pkt.rest;
         if (pkt.type === 2) { // CONNACK
-          this.up = true; this.backoff = 1000;
+          this.up = true; this.connecting = false; this.backoff = 1000;
           clearInterval(this.pingTimer);
           this.pingTimer = setInterval(() => {
             if (this.up) try { this.ws.send(mqttPing()); } catch {}
@@ -893,7 +958,7 @@ const RB = (() => {
   // Seal + publish one event; serialized so seq order is preserved.
   function publish(type, payload) {
     const run = async () => {
-      S.outSeq += 1; LS.set("outSeq", S.outSeq);
+      S.outSeq += 1; LS.set("outSeq", S.outSeq); persistPairing();
       const env = PB.sealEnvelope(S.key, S.iphoneId, S.androidId, S.outSeq, type, payload || {});
       for (const wire of chunkMessage(JSON.stringify(env)))
         await post(S.topics.i2a, wire);
@@ -913,7 +978,7 @@ const RB = (() => {
     if (env.seq <= S.lastSeq) return; // replay / duplicate guard
     let ev;
     try { ev = PB.openEnvelope(S.key, env); } catch { return; } // not ours / tampered
-    S.lastSeq = env.seq; LS.set("lastSeq", env.seq);
+    S.lastSeq = env.seq; LS.set("lastSeq", env.seq); persistPairing();
     handleEvent(ev.type, ev.payload || {});
   }
   let relaySubscribed = false;
@@ -1094,7 +1159,7 @@ const RB = (() => {
       const sec = Math.floor((Date.now() - t0) / 1000);
       onStatus("قدم ۱ از ۳: در حال پیدا کردن گوشی اندروید… (" + faNum(sec) + " ثانیه)" +
         (sec >= 30
-          ? " — هنوز پیدا نشد؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۷ است و روی آن نوشته «پاسخ سرور: وصل شد»، و کد را درست وارد کرده‌ای."
+          ? " — هنوز پیدا نشد؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۶ است و روی آن نوشته «پاسخ سرور: وصل شد»، و کد را درست وارد کرده‌ای."
           : ""));
     }, 1000);
     onStatus("قدم ۱ از ۳: در حال پیدا کردن گوشی اندروید…");
@@ -1102,7 +1167,7 @@ const RB = (() => {
       hello = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(sawUndecryptable
           ? "کد درست نیست؛ کد روی گوشی اندروید را دوباره بررسی کن."
-          : "گوشی اندروید پیدا نشد؛ برنامهٔ اندروید را باز کن، مطمئن شو نسخه‌اش ۱٫۰٫۷ است و «پاسخ سرور: وصل شد» نوشته، بعد دوباره تلاش کن.")),
+          : "گوشی اندروید پیدا نشد؛ برنامهٔ اندروید را باز کن، مطمئن شو نسخه‌اش ۱٫۰٫۶ است و «پاسخ سرور: وصل شد» نوشته، بعد دوباره تلاش کن.")),
           PAIR_TIMEOUT_MS);
         const unsub = MQ.subscribe(topic, (payload) => {
           let h;
@@ -1116,17 +1181,43 @@ const RB = (() => {
     onStatus("قدم ۲ از ۳: گوشی پیدا شد؛ در حال فرستادن پاسخ جفت‌سازی…");
     S.priv = pairKeys.priv; S.pub = pairKeys.pub; S.iphoneId = pairKeys.iphoneId;
     S.pairId = hello.pairId; S.androidPub = hello.androidPub; S.androidId = hello.androidId;
-    const reply = sealPair(key, { kind: "reply", iphonePub: S.pub, iphoneId: S.iphoneId });
-    try { await MQ.publish(topic, reply, false); }
-    catch { throw new Error("فرستادن پاسخ جفت‌سازی ناموفق بود؛ اینترنت آیفون را بررسی کن و دوباره تلاش کن."); }
     S.paired = true; S.lastSeq = 0; S.outSeq = 0; S.lastEventTime = 0;
-    LS.set("lastSeq", 0); LS.set("outSeq", 0); LS.set("lastEventTime", 0);
-    storePairing(); deriveSession();
+    deriveSession();
+    // Save BEFORE replying and verify the read-back, so closing the
+    // page right after pairing cannot lose it. If storage is blocked
+    // (private tab), say so instead of pretending it paired.
+    if (!storePairing())
+      throw new Error("ذخیرهٔ جفت‌سازی در این مرورگر ممکن نشد؛ اگر در تب خصوصی سافاری هستی، صفحه را در حالت عادی باز کن و دوباره تلاش کن.");
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
+    const reply = sealPair(key, { kind: "reply", iphonePub: S.pub, iphoneId: S.iphoneId });
+    subscribeRelay();
     onStatus("قدم ۳ از ۳: پاسخ فرستاده شد؛ در انتظار پاسخ گوشی اندروید…");
+    // The reply is not retained: if Android is momentarily offline it
+    // would be lost and the phones would look paired on one side only.
+    // Re-send it + ping until Android actually answers (pong/status).
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      try { await MQ.publish(topic, reply, false); } catch {}
+      publish("ping", { ts: Date.now() }).catch(() => {});
+      const ok = await new Promise((res) => {
+        if (S.lastSeenAt && Date.now() - S.lastSeenAt < 30000) return res(true);
+        const w = (v) => res(v);
+        S.checkWaiters.push(w);
+        setTimeout(() => {
+          const i = S.checkWaiters.indexOf(w);
+          if (i >= 0) S.checkWaiters.splice(i, 1);
+          res(!!(S.lastSeenAt && Date.now() - S.lastSeenAt < 30000));
+        }, 4000);
+      });
+      if (ok) return true;
+    }
+    // Pairing is saved; Android may just be asleep/offline. Enter the
+    // app anyway — it auto-reconnects and the home diagnostic explains.
+    onStatus("جفت‌سازی ذخیره شد؛ پاسخ گوشی اندروید هنوز نرسیده، ولی به محض آنلاین شدنش خودش وصل می‌شود.");
     return true;
   }
   function unpair() {
-    ["priv", "pub", "pairId", "androidPub", "androidId", "iphoneId",
+    ["pairing", "priv", "pub", "pairId", "androidPub", "androidId", "iphoneId",
      "lastSeq", "outSeq", "lastEventTime"].forEach((k) => LS.del(k));
     location.reload();
   }
@@ -1193,7 +1284,7 @@ const RB = (() => {
           "<small>" + esc(carrier || "—") + "</small></button>";
       }).join("");
       seg.querySelectorAll("button").forEach((b) => b.onclick = () => {
-        S.simSlot = +b.dataset.slot; LS.set("simSlot", S.simSlot); renderSimSegs();
+        S.simSlot = +b.dataset.slot; LS.set("simSlot", S.simSlot); persistPairing(); renderSimSegs();
       });
     });
   }
@@ -1495,27 +1586,33 @@ const RB = (() => {
   function startMain() {
     $("pairScreen").classList.add("hidden");
     $("appScreen").classList.remove("hidden");
+    if (!isStandalone())
+      setMsg("homeGuide", "این صفحه الان داخل سافاری باز است. اگر آن را به صفحهٔ اصلی اضافه کنی، آیکونش حافظهٔ جدا دارد و آنجا یک بار دیگر باید QR را اسکن کنی؛ بعد از آن همیشه از همان آیکون بازش کن تا دوباره جفت‌سازی نخواهد.", "info");
     renderSimSegs(); renderSms(); renderCalls(); updatePill();
     if (S.started) return;
     S.started = true;
-    pollOnce().then(() => {
+    const hello = () => {
+      MQ.reconnectStale(70000);
+      subscribeRelay();
       publish("ping", { ts: Date.now() }).catch(() => {});
       publish("device.status.request", {}).catch(() => {});
-      refreshSms(true); refreshCalls(true);
-    });
-    connectSSE();
+    };
+    hello();
+    refreshSms(true); refreshCalls(true);
     S.pingTimer = setInterval(() => publish("ping", { ts: Date.now() }).catch(() => {}), PING_MS);
-    setTimeout(() => {
-      if (!S.lastSeenAt) setMsg("connDiag",
-        "هنوز پاسخی از گوشی اندروید نرسیده؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۷ است و روی آن نوشته «پاسخ سرور: وصل شد». اگر باز هم وصل نشد، از بخش وضعیت «حذف جفت‌سازی» را بزن و با کد تازه دوباره جفت کن.", "err");
-    }, 30000);
-    S.tickTimer = setInterval(updatePill, 5000);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") return;
-      pollOnce();
-      publish("ping", { ts: Date.now() }).catch(() => {});
-      if (!S.es) connectSSE();
-    });
+    // Watchdog: dead-but-open sockets after lock/background, and a
+    // plain-language diagnostic whenever Android has been silent.
+    S.tickTimer = setInterval(() => {
+      updatePill();
+      MQ.reconnectStale(75000);
+      if (!S.lastSeenAt || Date.now() - S.lastSeenAt > CONNECTED_MS)
+        setMsg("connDiag", "در انتظار پاسخ گوشی اندروید… مطمئن شو برنامهٔ اندروید باز است، اینترنت دارد و روی آن نوشته «پاسخ سرور: وصل شد». جفت‌سازی ذخیره شده و لازم نیست دوباره کد وارد کنی؛ به محض برگشتن اینترنت خودش وصل می‌شود.", "err");
+      else setMsg("connDiag", "", "");
+    }, 5000);
+    const wake = () => { if (document.visibilityState === "visible") hello(); };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", hello);
+    window.addEventListener("online", hello);
   }
   function init() {
     // pairing screen
@@ -1590,6 +1687,10 @@ const RB = (() => {
     $("unpairBtn").onclick = () => {
       if (confirm("جفت‌سازی حذف شود؟ برای وصل شدن دوباره باید کد تازه وارد کنی.")) unpair();
     };
+    if (!isStandalone())
+      setMsg("pairGuide", "مهم: اول این صفحه را با دکمهٔ اشتراک‌گذاری سافاری به صفحهٔ اصلی اضافه کن (Add to Home Screen)، بعد از آیکونش بازش کن و همان‌جا جفت کن. اگر اینجا در سافاری جفت کنی، آیکون صفحهٔ اصلی حافظهٔ جدا دارد و دوباره جفت‌سازی می‌خواهد.", "info");
+    else
+      setMsg("pairGuide", "اگر قبلاً داخل سافاری جفت کرده‌ای، اینجا فقط یک بار دیگر QR برنامهٔ اندروید را اسکن کن؛ بعد از آن همیشه از همین آیکون بازش کن و دیگر کد نمی‌خواهد.", "info");
     const pairedAlready = loadStored();
     if (pairedAlready) startMain();
     else $("pairScreen").classList.remove("hidden");
@@ -1614,7 +1715,8 @@ const RB = (() => {
   return { VERSION, normalizeCode, formatCode, pairTopicFor, pairKeyFor, relayTopics,
            mqttConnect, mqttSubscribe, mqttPublish, mqttParse, BROKERS,
            sealPair, openPair, chunkMessage, createAssembler, hex, faNum,
-           handleEvent, pcmToB64, b64ToPcm, _state: S, _talk: talk };
+           handleEvent, pcmToB64, b64ToPcm, loadStored, storePairing,
+           persistPairing, isStandalone, _mq: MQ, _state: S, _talk: talk };
 })();
 if (typeof window !== "undefined") window.RB = RB;
 </script>
