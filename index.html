@@ -207,7 +207,7 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۰٫۶</div>
+    <div class="muted">نسخه ۱٫۰٫۷</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
@@ -221,7 +221,7 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۰٫۶</div>
+      <div class="ver">نسخه ۱٫۰٫۷</div>
     </div>
     <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
   </header>
@@ -305,6 +305,8 @@ nav.tabs button.sel{color:var(--blue)}
 
   <div id="activeBar" class="hidden">
     <div class="grow"><b id="activeWho" class="ltr"></b><div id="activeState" style="font-size:14px;opacity:.9"></div></div>
+    <button id="talkBtn" class="btn" style="background:#1f9d55">🎙️ صحبت با آیفون</button>
+    <button id="muteBtn" class="btn hidden" style="background:#5b7fa6">🔇 بی‌صدا</button>
     <button id="endBtn" class="btn">پایان</button>
   </div>
 
@@ -586,14 +588,14 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۰٫۶ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۰٫۷ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.0.6";
+  const VERSION = "1.0.7";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
   const REQ_TIMEOUT_MS = 20000, PAIR_TIMEOUT_MS = 60000;
   const PING_MS = 25000, CONNECTED_MS = 90000;
@@ -985,16 +987,34 @@ const RB = (() => {
         if (p.state === "action_sent" || p.state === "action_failed") {
           settleCallAction(p); break;
         }
-        if (p.state === "ringing") {
-          S.call = { number: p.number || "", state: "ringing", direction: "incoming", simLabel: p.simLabel || "" };
+        // Android's telephony fallback reports "idle" when the call
+        // ends (v1.0.6 web ignored it, so the bar never cleared).
+        if (["idle", "disconnected", "failed", "disconnecting"].includes(p.state)) {
+          const wasCall = !!S.call;
+          S.call = null; stopTalk(true); settleCallEnded();
+          if (wasCall) refreshCalls(true);
+        } else if (p.state === "ringing") {
+          if (!S.call || S.call.state === "ringing")
+            S.call = { number: p.number || "", state: "ringing", direction: "incoming", simLabel: p.simLabel || "" };
         } else if (["dialing", "connecting", "active", "holding", "new"].includes(p.state)) {
-          S.call = { number: p.number || (S.call && S.call.number) || "", state: p.state,
-                     direction: p.direction || (S.call && S.call.direction) || "", simLabel: p.simLabel || "" };
-        } else if (p.state === "disconnected" || p.state === "failed" || p.state === "disconnecting") {
-          S.call = null; refreshCalls(true);
+          // Monotonic: Android re-emits "dialing" after verifying the
+          // call started, which used to overwrite "active" and stick
+          // the bar on «در حال شماره‌گیری» forever (v1.0.6 bug).
+          const rank = { new: 0, dialing: 1, connecting: 2, holding: 3, active: 4 };
+          const cur = S.call && rank[S.call.state] !== undefined ? rank[S.call.state] : -1;
+          if (rank[p.state] >= cur)
+            S.call = { number: p.number || (S.call && S.call.number) || "", state: p.state,
+                       direction: p.direction || (S.call && S.call.direction) || "",
+                       simLabel: p.simLabel || (S.call && S.call.simLabel) || "",
+                       since: (S.call && S.call.since) || now };
         }
         renderCall(); break;
       }
+      case "audio.bridge.frame": playRemoteFrame(p); break;
+      case "audio.bridge.state":
+        if (p.error) { toast(esc(p.error), ""); stopTalk(true); }
+        else if (p.message && talk.on) toast(esc(p.message), "");
+        break;
       case "notification.received":
         toast("<b>" + esc(p.title || "اعلان") + "</b>", p.text || ""); break;
     }
@@ -1013,9 +1033,28 @@ const RB = (() => {
   }
   function applyDialResult(p) {
     if (p.status === "started") {
-      S.call = { number: p.number || "", state: "dialing", direction: "outgoing", simLabel: p.simLabel || "" };
+      // Android verified the call really started (off-hook); if no
+      // further state arrives, renderCall relabels after a grace
+      // period instead of sticking on «در حال شماره‌گیری».
+      if (!S.call || S.call.state !== "active")
+        S.call = { number: p.number || "", state: "dialing", direction: "outgoing",
+                   simLabel: p.simLabel || "", since: Date.now(), verified: true };
       renderCall();
+    } else if (p.status === "failed") {
+      S.call = null; renderCall();
     }
+  }
+  let callEndedWaiters = [];
+  function settleCallEnded() {
+    const w = callEndedWaiters; callEndedWaiters = [];
+    w.forEach((r) => r(true));
+  }
+  function waitCallEnded(ms) {
+    if (!S.call) return Promise.resolve(true);
+    return new Promise((res) => {
+      const t = setTimeout(() => res(false), ms);
+      callEndedWaiters.push((v) => { clearTimeout(t); res(v); });
+    });
   }
   let callActionWaiter = null;
   function settleCallAction(p) {
@@ -1055,7 +1094,7 @@ const RB = (() => {
       const sec = Math.floor((Date.now() - t0) / 1000);
       onStatus("قدم ۱ از ۳: در حال پیدا کردن گوشی اندروید… (" + faNum(sec) + " ثانیه)" +
         (sec >= 30
-          ? " — هنوز پیدا نشد؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۶ است و روی آن نوشته «پاسخ سرور: وصل شد»، و کد را درست وارد کرده‌ای."
+          ? " — هنوز پیدا نشد؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۷ است و روی آن نوشته «پاسخ سرور: وصل شد»، و کد را درست وارد کرده‌ای."
           : ""));
     }, 1000);
     onStatus("قدم ۱ از ۳: در حال پیدا کردن گوشی اندروید…");
@@ -1063,7 +1102,7 @@ const RB = (() => {
       hello = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(sawUndecryptable
           ? "کد درست نیست؛ کد روی گوشی اندروید را دوباره بررسی کن."
-          : "گوشی اندروید پیدا نشد؛ برنامهٔ اندروید را باز کن، مطمئن شو نسخه‌اش ۱٫۰٫۶ است و «پاسخ سرور: وصل شد» نوشته، بعد دوباره تلاش کن.")),
+          : "گوشی اندروید پیدا نشد؛ برنامهٔ اندروید را باز کن، مطمئن شو نسخه‌اش ۱٫۰٫۷ است و «پاسخ سرور: وصل شد» نوشته، بعد دوباره تلاش کن.")),
           PAIR_TIMEOUT_MS);
         const unsub = MQ.subscribe(topic, (payload) => {
           let h;
@@ -1257,8 +1296,10 @@ const RB = (() => {
       inc.classList.add("hidden");
       if (c) {
         $("activeWho").textContent = c.number || "";
-        $("activeState").textContent = (CALL_STATE_FA[c.state] || c.state) +
-          (c.simLabel ? " · " + c.simLabel : "");
+        let label = CALL_STATE_FA[c.state] || c.state;
+        if (c.state === "dialing" && c.verified && Date.now() - (c.since || 0) > 8000)
+          label = "تماس در جریان است";
+        $("activeState").textContent = label + (c.simLabel ? " · " + c.simLabel : "");
         bar.classList.remove("hidden");
       } else bar.classList.add("hidden");
     }
@@ -1361,6 +1402,88 @@ const RB = (() => {
     finally { done(); }
   }
 
+
+  /* ---------- talk on iPhone (experimental acoustic bridge) ----------
+   * Android 1.0.6 already implements audio.bridge.start/stop/frame:
+   * speakerphone + mic capture there, PCM16 16 kHz frames inside the
+   * encrypted relay. This adds the iPhone half: getUserMedia (HTTPS
+   * on github.io allows it), batched 100 ms frames out, queued
+   * playback in. Quality is acoustic: echo/delay possible, Android
+   * phone should sit in a quiet place. Never recorded. */
+  const talk = { on: false, muted: false, ctx: null, stream: null,
+                 node: null, playAt: 0, buf: [] };
+  function pcmToB64(samples) {
+    const bytes = new Uint8Array(samples.length * 2);
+    const dv = new DataView(bytes.buffer);
+    samples.forEach((v, i) => dv.setInt16(i * 2,
+      Math.max(-32768, Math.min(32767, Math.round(v * 32767))), true));
+    let bin = ""; bytes.forEach((b) => bin += String.fromCharCode(b));
+    return btoa(bin);
+  }
+  function b64ToPcm(b64) {
+    const bin = atob(b64 || ""), out = new Float32Array(bin.length / 2);
+    const dv = new DataView(new ArrayBuffer(2));
+    for (let i = 0; i < out.length; i++) {
+      dv.setUint8(0, bin.charCodeAt(i * 2)); dv.setUint8(1, bin.charCodeAt(i * 2 + 1));
+      out[i] = dv.getInt16(0, true) / 32768;
+    }
+    return out;
+  }
+  function playRemoteFrame(p) {
+    if (!talk.on || !talk.ctx || !p.pcm) return;
+    const samples = b64ToPcm(p.pcm);
+    if (!samples.length) return;
+    const buf = talk.ctx.createBuffer(1, samples.length, 16000);
+    buf.copyToChannel(samples, 0);
+    const src = talk.ctx.createBufferSource(); src.buffer = buf;
+    src.connect(talk.ctx.destination);
+    const t = Math.max(talk.ctx.currentTime + 0.05, talk.playAt);
+    src.start(t); talk.playAt = t + buf.duration;
+  }
+  async function startTalk() {
+    if (!S.call) return toast("اول تماس باید برقرار باشد.", "");
+    try {
+      talk.stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      return toast("دسترسی به میکروفون آیفون داده نشد؛ در تنظیمات سافاری اجازهٔ میکروفون را بده.", "");
+    }
+    talk.ctx = talk.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await talk.ctx.resume().catch(() => {});
+    talk.playAt = 0; talk.buf = []; talk.on = true; talk.muted = false;
+    const src = talk.ctx.createMediaStreamSource(talk.stream);
+    const node = talk.ctx.createScriptProcessor(4096, 1, 1);
+    talk.node = node;
+    node.onaudioprocess = (e) => {
+      if (!talk.on || talk.muted) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const ratio = talk.ctx.sampleRate / 16000;
+      for (let i = 0; i < input.length; i += ratio)
+        talk.buf.push(input[Math.floor(i)]);
+      if (talk.buf.length >= 1600) { // 100 ms batch: relay-friendly
+        const frame = talk.buf.splice(0, 1600);
+        publish("audio.bridge.frame",
+          { pcm: pcmToB64(frame), sampleRate: 16000 }).catch(() => {});
+      }
+    };
+    src.connect(node); node.connect(talk.ctx.destination);
+    publish("audio.bridge.start", {}).catch(() => {});
+    $("talkBtn").textContent = "⏹️ قطع صحبت با آیفون";
+    $("muteBtn").classList.remove("hidden");
+    toast("🎙️ صحبت با آیفون روشن شد؛ گوشی اندروید روی بلندگو می‌رود. کیفیت آزمایشی است و ممکن است پژواک داشته باشد؛ گوشی اندروید را در جای ساکت بگذار.", "");
+  }
+  function stopTalk(silent) {
+    if (!talk.on) return;
+    talk.on = false;
+    publish("audio.bridge.stop", {}).catch(() => {});
+    if (talk.node) { try { talk.node.disconnect(); } catch {} talk.node = null; }
+    if (talk.stream) { talk.stream.getTracks().forEach((t) => t.stop()); talk.stream = null; }
+    const b = $("talkBtn"), m = $("muteBtn");
+    if (b) b.textContent = "🎙️ صحبت با آیفون";
+    if (m) m.classList.add("hidden");
+    if (!silent) toast("صحبت با آیفون خاموش شد.", "");
+  }
+
   /* ---------- tabs / init ---------- */
   function showTab(name) {
     ["home", "sms", "call", "status"].forEach((t) =>
@@ -1384,7 +1507,7 @@ const RB = (() => {
     S.pingTimer = setInterval(() => publish("ping", { ts: Date.now() }).catch(() => {}), PING_MS);
     setTimeout(() => {
       if (!S.lastSeenAt) setMsg("connDiag",
-        "هنوز پاسخی از گوشی اندروید نرسیده؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۶ است و روی آن نوشته «پاسخ سرور: وصل شد». اگر باز هم وصل نشد، از بخش وضعیت «حذف جفت‌سازی» را بزن و با کد تازه دوباره جفت کن.", "err");
+        "هنوز پاسخی از گوشی اندروید نرسیده؛ مطمئن شو برنامهٔ اندروید باز است، نسخه‌اش ۱٫۰٫۷ است و روی آن نوشته «پاسخ سرور: وصل شد». اگر باز هم وصل نشد، از بخش وضعیت «حذف جفت‌سازی» را بزن و با کد تازه دوباره جفت کن.", "err");
     }, 30000);
     S.tickTimer = setInterval(updatePill, 5000);
     document.addEventListener("visibilitychange", () => {
@@ -1437,12 +1560,28 @@ const RB = (() => {
     // incoming / active call
     $("answerBtn").onclick = (e) => incomingAction("call.answer", e.currentTarget, "پاسخ داده شد؛ صدا روی گوشی اندروید است.");
     $("rejectBtn").onclick = (e) => incomingAction("call.reject", e.currentTarget, "تماس رد شد.");
+    $("talkBtn").onclick = () => talk.on ? stopTalk(false) : startTalk();
+    $("muteBtn").onclick = () => {
+      talk.muted = !talk.muted;
+      $("muteBtn").textContent = talk.muted ? "🎙️ صدا وصل شود" : "🔇 بی‌صدا";
+      publish("audio.bridge.state", { muted: talk.muted }).catch(() => {});
+    };
     $("endBtn").onclick = async (e) => {
-      const done = busy(e.currentTarget, "…");
+      const done = busy(e.currentTarget, "در حال پایان…");
       try {
-        const ok = await callAction("call.end");
-        if (ok) { S.call = null; renderCall(); toast("تماس پایان یافت.", ""); }
-        else toast("پایان تماس انجام نشد؛ دوباره تلاش کن.", "");
+        // Success = the call actually ends (idle/disconnected event),
+        // not just Android's ack: endCall() can report failure on
+        // Samsung even when the call does drop, and vice versa.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const ack = callAction("call.end").catch(() => false);
+          const ended = await Promise.race([waitCallEnded(4000),
+            ack.then((ok) => ok ? waitCallEnded(2500) : false)]);
+          if (ended || !S.call) {
+            S.call = null; stopTalk(true); renderCall();
+            toast("تماس پایان یافت.", ""); return;
+          }
+        }
+        toast("پایان تماس انجام نشد؛ در برنامهٔ اندروید بخش «مجوزها» مجوز پاسخ/پایان تماس را بررسی کن، یا تماس را از خود گوشی اندروید تمام کن.", "");
       } catch (err) { toast(esc(err.message), ""); }
       finally { done(); }
     };
@@ -1475,7 +1614,7 @@ const RB = (() => {
   return { VERSION, normalizeCode, formatCode, pairTopicFor, pairKeyFor, relayTopics,
            mqttConnect, mqttSubscribe, mqttPublish, mqttParse, BROKERS,
            sealPair, openPair, chunkMessage, createAssembler, hex, faNum,
-           handleEvent, _state: S };
+           handleEvent, pcmToB64, b64ToPcm, _state: S, _talk: talk };
 })();
 if (typeof window !== "undefined") window.RB = RB;
 </script>
