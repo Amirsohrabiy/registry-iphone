@@ -158,44 +158,40 @@ nav.tabs button.sel{color:var(--blue)}
 }
 
 /* ---------- overlays / toast / active bar ---------- */
-.overlay{
-  position:fixed; inset:0; z-index:80; color:#fff; text-align:center;
-  background:linear-gradient(160deg,#2b84f0,#0f4c9c);
-  display:flex; flex-direction:column; align-items:center; justify-content:center;
-  padding:24px; gap:8px;
-}
-.overlay .who{font-size:34px; font-weight:800; word-break:break-all}
-.overlay .sub{font-size:18px; opacity:.9}
-.overlay .actions{display:flex; gap:26px; margin-top:44px}
-.roundbtn{
-  width:76px; height:76px; border-radius:50%; border:none; cursor:pointer;
-  font-size:32px; color:#fff; line-height:1;
-}
-.roundbtn.green{background:var(--green)} .roundbtn.red{background:var(--red)}
-.roundbtn:disabled{opacity:.55}
-.overlay .cap{font-size:15px; font-weight:700; margin-top:8px}
-.modal{
-  position:fixed; inset:0; z-index:70; background:rgba(15,50,90,.45);
-  display:flex; align-items:center; justify-content:center; padding:20px;
-}
-.modal .box{background:#fff; border-radius:20px; padding:22px; width:100%; max-width:400px; text-align:center}
-.modal .box .num{font-size:28px; font-weight:800; color:var(--blue-dark); word-break:break-all}
-#activeBar{
-  position:fixed; left:12px; right:12px; z-index:60;
-  bottom:calc(92px + env(safe-area-inset-bottom));
-  background:var(--blue-dark); color:#fff; border-radius:16px; padding:12px 16px;
-  display:flex; align-items:center; gap:12px; box-shadow:0 6px 24px rgba(15,76,156,.35);
-}
-#activeBar .grow{flex:1; min-width:0}
-#activeBar .btn{background:var(--red); min-height:46px; padding:9px 18px}
-#callScreen .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;width:min(340px,90vw)}
-#callScreen .ctl{border:none;border-radius:18px;padding:14px 6px;background:rgba(255,255,255,.18);color:#fff;font-weight:700;font-size:15px;cursor:pointer;min-height:64px}
-#callScreen .ctl.sel{background:#fff;color:var(--blue-dark)}
-#callScreen .ctl:disabled{opacity:.5}
-#callTimer{font-size:22px;font-weight:800;direction:ltr}
-#dtmfPad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:min(300px,86vw);margin-top:16px;direction:ltr}
-#dtmfPad button{border:none;border-radius:50%;width:64px;height:64px;margin:auto;background:rgba(255,255,255,.2);color:#fff;font-size:26px;font-weight:800;cursor:pointer}
-#activeBar{cursor:pointer}
+.overlay{position:fixed;inset:0;z-index:80;color:#fff;text-align:center;
+ background:radial-gradient(120% 90% at 50% 0%,#3a4a63 0%,#1c2739 55%,#0d1420 100%);
+ display:flex;flex-direction:column;align-items:center;
+ padding:calc(28px + env(safe-area-inset-top)) 24px calc(26px + env(safe-area-inset-bottom));}
+#incoming .avatar{width:104px;height:104px;border-radius:50%;margin-top:5vh;
+ background:linear-gradient(160deg,#8e9bb3,#5b6b84);display:flex;align-items:center;justify-content:center;
+ font-size:46px;font-weight:800;color:#fff;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+#incoming .who{font-size:34px;font-weight:800;margin-top:18px;word-break:break-all;line-height:1.25}
+#incoming .sub{font-size:17px;opacity:.85;margin-top:4px}
+#callTimer{font-size:19px;font-weight:700;direction:ltr;opacity:.92;margin-top:2px}
+#incoming .spacer{flex:1}
+#callGrid{display:grid;grid-template-columns:repeat(3,76px);gap:20px 26px;justify-content:center}
+#callGrid .ctl{border:none;background:none;color:#fff;cursor:pointer;padding:0;
+ display:flex;flex-direction:column;align-items:center;gap:7px;font-family:inherit}
+#callGrid .ctl .ic{width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.22);
+ backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;font-size:29px}
+#callGrid .ctl .lb{font-size:13px;font-weight:600;opacity:.95}
+#callGrid .ctl.sel .ic{background:#fff;color:#16233a}
+#callGrid .ctl:active .ic{transform:scale(.93)}
+#incoming .actions{display:flex;justify-content:center;gap:74px;margin-top:34px}
+.roundbtn{width:76px;height:76px;border-radius:50%;border:none;cursor:pointer;font-size:33px;color:#fff;line-height:1}
+.roundbtn.green{background:#30d158}.roundbtn.red{background:#ff3b30}
+.roundbtn:active{transform:scale(.93)} .roundbtn:disabled{opacity:.55}
+#incoming .cap{font-size:14px;font-weight:600;margin-top:8px;opacity:.95}
+#dtmfPad{display:grid;grid-template-columns:repeat(3,76px);gap:14px 26px;justify-content:center;margin-top:22px;direction:ltr}
+#dtmfPad button{border:none;border-radius:50%;width:68px;height:68px;margin:auto;background:rgba(255,255,255,.22);color:#fff;font-size:27px;font-weight:700;cursor:pointer}
+#incomingMsg{margin-top:16px;font-weight:700;font-size:15px;min-height:22px}
+.modal{position:fixed;inset:0;z-index:70;background:rgba(15,50,90,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .box{background:#fff;border-radius:20px;padding:22px;width:100%;max-width:400px;text-align:center}
+.modal .box .num{font-size:28px;font-weight:800;color:var(--blue-dark);word-break:break-all}
+#activeBar{position:fixed;left:12px;right:12px;z-index:60;bottom:calc(92px + env(safe-area-inset-bottom));
+ background:#1c2739;color:#fff;border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;
+ box-shadow:0 6px 24px rgba(0,0,0,.4);cursor:pointer}
+#activeBar .grow{flex:1;min-width:0}
 #toast{
   position:fixed; top:calc(12px + env(safe-area-inset-top)); left:14px; right:14px; z-index:90;
   background:#fff; border:1.5px solid var(--blue-line); border-radius:16px;
@@ -215,7 +211,7 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۰٫۹</div>
+    <div class="muted">نسخه ۱٫۱٫۰</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
@@ -230,7 +226,7 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۰٫۹</div>
+      <div class="ver">نسخه ۱٫۱٫۰</div>
     </div>
     <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
   </header>
@@ -326,18 +322,21 @@ nav.tabs button.sel{color:var(--blue)}
   </nav>
 </div>
 
-<!-- full call screen: incoming + active -->
+<!-- full call screen: iOS-style -->
 <div id="incoming" class="overlay hidden">
-  <div class="sub" id="callKind">📞 تماس ورودی</div>
-  <div class="who ltr" id="incomingWho"></div>
+  <div class="avatar" id="callAvatar">؟</div>
+  <div class="who" id="incomingWho"></div>
+  <div class="sub" id="callKind">تماس ورودی</div>
   <div class="sub" id="incomingSim"></div>
   <div class="sub" id="callStateTxt"></div>
   <div id="callTimer" class="hidden">۰۰:۰۰</div>
-  <div class="grid" id="callGrid">
-    <button class="ctl" id="speakerBtn">🔊<br>بلندگو</button>
-    <button class="ctl" id="muteBtn">🔇<br>بی‌صدا</button>
-    <button class="ctl" id="keypadBtn">⌨️<br>صفحه‌کلید</button>
-    <button class="ctl" id="talkBtn" style="grid-column:1/4;background:#1f9d55">🎙️ صحبت با آیفون</button>
+  <div class="spacer"></div>
+  <div id="callGrid">
+    <button class="ctl" id="speakerBtn"><span class="ic">🔊</span><span class="lb">بلندگو</span></button>
+    <button class="ctl" id="muteBtn"><span class="ic">🔇</span><span class="lb">بی‌صدا</span></button>
+    <button class="ctl" id="keypadBtn"><span class="ic">⌨️</span><span class="lb">صفحه‌کلید</span></button>
+    <button class="ctl" id="talkBtn"><span class="ic">🎙️</span><span class="lb">صحبت با آیفون</span></button>
+    <button class="ctl" id="minBtn"><span class="ic">⌄</span><span class="lb">کوچک کن</span></button>
   </div>
   <div id="dtmfPad" class="hidden"></div>
   <div class="actions" id="ringActions">
@@ -346,9 +345,8 @@ nav.tabs button.sel{color:var(--blue)}
   </div>
   <div class="actions hidden" id="activeActions">
     <div><button id="endBtn" class="roundbtn red">✕</button><div class="cap">پایان تماس</div></div>
-    <div><button id="minBtn" class="roundbtn" style="background:rgba(255,255,255,.25)">⌄</button><div class="cap">کوچک کن</div></div>
   </div>
-  <div id="incomingMsg" style="margin-top:18px;font-weight:700"></div>
+  <div id="incomingMsg"></div>
 </div>
 
 <!-- confirm modal -->
@@ -609,14 +607,14 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۰٫۹ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۱٫۰ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.0.9";
+  const VERSION = "1.1.0";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
   const REQ_TIMEOUT_MS = 12000, PAIR_TIMEOUT_MS = 60000;
   const PING_MS = 8000, CONNECTED_MS = 35000;
@@ -1424,11 +1422,14 @@ const RB = (() => {
     clearInterval(callTick); callTick = null;
     if (!c) { scr.classList.add("hidden"); bar.classList.add("hidden"); return; }
     const ringing = c.state === "ringing";
-    const who = c.name ? c.name + " · " + (c.number || "") : (c.number || "شمارهٔ ناشناس");
+    const who = c.name || c.number || "شمارهٔ ناشناس";
     $("incomingWho").textContent = who;
-    $("callKind").textContent = ringing ? "📞 تماس ورودی"
-      : c.direction === "outgoing" ? "📞 تماس خروجی" : "📞 تماس";
-    $("incomingSim").textContent = c.simLabel || "";
+    $("incomingWho").classList.toggle("ltr", !c.name && !!c.number);
+    const av = $("callAvatar");
+    if (av) av.textContent = c.name ? c.name.trim().charAt(0) : "📞";
+    $("callKind").textContent = ringing ? "تماس ورودی"
+      : c.direction === "outgoing" ? "تماس خروجی" : "تماس";
+    $("incomingSim").textContent = [c.name && c.number ? c.number : "", c.simLabel || ""].filter(Boolean).join(" · ");
     let label = CALL_STATE_FA[c.state] || c.state;
     if (c.state === "dialing" && c.verified && Date.now() - (c.since || 0) > 8000)
       label = "تماس در جریان است";
@@ -1626,7 +1627,7 @@ const RB = (() => {
     };
     src.connect(node); node.connect(talk.ctx.destination);
     publish("audio.bridge.start", {}).catch(() => {});
-    $("talkBtn").innerHTML = "⏹️ قطع صحبت با آیفون"; $("talkBtn").classList.add("sel");
+    $("talkBtn").innerHTML = '<span class="ic">⏹️</span><span class="lb">قطع صحبت</span>'; $("talkBtn").classList.add("sel");
     toast("🎙️ صحبت با آیفون روشن شد؛ گوشی اندروید روی بلندگو می‌رود. کیفیت آزمایشی است و ممکن است پژواک داشته باشد؛ گوشی اندروید را در جای ساکت بگذار.", "");
   }
   function stopTalk(silent) {
@@ -1636,7 +1637,7 @@ const RB = (() => {
     if (talk.node) { try { talk.node.disconnect(); } catch {} talk.node = null; }
     if (talk.stream) { talk.stream.getTracks().forEach((t) => t.stop()); talk.stream = null; }
     const b = $("talkBtn");
-    if (b) { b.innerHTML = "🎙️ صحبت با آیفون"; b.classList.remove("sel"); }
+    if (b) { b.innerHTML = '<span class="ic">🎙️</span><span class="lb">صحبت با آیفون</span>'; b.classList.remove("sel"); }
     if (!silent) toast("صحبت با آیفون خاموش شد.", "");
   }
 
@@ -1665,7 +1666,7 @@ const RB = (() => {
     publish("audio.bridge.state", { volume: talk.speaker ? 1 : 0.6 }).catch(() => {});
     const b = $("speakerBtn");
     if (b) { b.classList.toggle("sel", talk.speaker);
-      b.innerHTML = (talk.speaker ? "🔊" : "🔈") + "<br>بلندگو" + (talk.speaker ? " روشن" : ""); }
+      b.innerHTML = '<span class="ic">' + (talk.speaker ? "🔊" : "🔈") + '</span><span class="lb">بلندگو</span>'; }
     toast(talk.speaker ? "بلندگو روشن شد؛ صدای طرف مقابل روی آیفون بلندتر پخش می‌شود."
                        : "بلندگو خاموش شد.", "");
   }
@@ -1763,7 +1764,7 @@ const RB = (() => {
     $("muteBtn").onclick = () => {
       if (!talk.on) return toast("بی‌صدا وقتی کار می‌کند که «صحبت با آیفون» روشن باشد.", "");
       talk.muted = !talk.muted;
-      $("muteBtn").innerHTML = talk.muted ? "🎙️<br>صدا وصل شود" : "🔇<br>بی‌صدا";
+      $("muteBtn").innerHTML = talk.muted ? '<span class="ic">🎙️</span><span class="lb">صدا وصل شود</span>' : '<span class="ic">🔇</span><span class="lb">بی‌صدا</span>';
       $("muteBtn").classList.toggle("sel", talk.muted);
       publish("audio.bridge.state", { muted: talk.muted }).catch(() => {});
     };
@@ -1783,23 +1784,31 @@ const RB = (() => {
       if (e.target === $("confirmModal")) $("confirmModal").classList.add("hidden");
     };
     $("endBtn").onclick = async (e) => {
-      const done = busy(e.currentTarget, "در حال پایان…");
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      $("incomingMsg").textContent = "در حال پایان تماس…";
       try {
-        // Success = the call actually ends (idle/disconnected event),
-        // not just Android's ack: endCall() can report failure on
-        // Samsung even when the call does drop, and vice versa.
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const ack = callAction("call.end").catch(() => false);
-          const ended = await Promise.race([waitCallEnded(4000),
-            ack.then((ok) => ok ? waitCallEnded(2500) : false)]);
-          if (ended || !S.call) {
-            S.call = null; S.callScreenOpen = false; stopTalk(true); renderCall();
-            toast("تماس پایان یافت.", ""); return;
-          }
+        // ROOT FIX (v1.1.0): previously Promise.race resolved FALSE the
+        // instant Android acked action_failed (Samsung endCall often
+        // reports false / ack races the idle event), so the UI gave up
+        // while the call was still up. Now: keep re-sending call.end
+        // every 1.2 s for up to 12 s and succeed ONLY on the real
+        // idle/disconnected event; ack value never aborts the wait.
+        const deadline = Date.now() + 12000;
+        let ended = !S.call;
+        while (!ended && Date.now() < deadline) {
+          publish("call.end", {}).catch(() => {});
+          ended = await waitCallEnded(1200);
+          if (!S.call) ended = true;
         }
-        toast("پایان تماس انجام نشد؛ در برنامهٔ اندروید بخش «مجوزها» مجوز پاسخ/پایان تماس را بررسی کن، یا تماس را از خود گوشی اندروید تمام کن.", "");
-      } catch (err) { toast(esc(err.message), ""); }
-      finally { done(); }
+        if (ended) {
+          S.call = null; S.callScreenOpen = false; stopTalk(true); renderCall();
+          toast("تماس پایان یافت.", ""); return;
+        }
+        $("incomingMsg").textContent =
+          "پایان تماس انجام نشد. در برنامهٔ اندروید: بخش «مجوزها» ← «تماس (گرفتن و پاسخ دادن)» را «دادن» بزن و «برنامه پیش‌فرض تماس» را هم فعال کن؛ بعد دوباره پایان را بزن.";
+      } finally { btn.disabled = false; }
     };
     // status
     $("checkBtn").onclick = checkConnection;
