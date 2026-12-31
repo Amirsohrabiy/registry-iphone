@@ -1451,8 +1451,20 @@ const RB = (() => {
     $("unpairBtn").onclick = () => {
       if (confirm("جفت‌سازی حذف شود؟ برای وصل شدن دوباره باید کد تازه وارد کنی.")) unpair();
     };
-    if (loadStored()) startMain();
+    const pairedAlready = loadStored();
+    if (pairedAlready) startMain();
     else $("pairScreen").classList.remove("hidden");
+    // QR scan: #pair=CODE in the fragment auto-fills and starts
+    // pairing, then the fragment is cleared from the address bar.
+    const qrMatch = /#pair=([A-Za-z0-9-]+)/.exec(location.hash || "");
+    if (qrMatch) {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+      if (!pairedAlready) {
+        codeInput.value = formatCode(qrMatch[1]);
+        pairBtn.disabled = normalizeCode(codeInput.value).length !== 12;
+        if (!pairBtn.disabled) pairBtn.click();
+      }
+    }
   }
   if (typeof document !== "undefined" && document.getElementById) {
     if (document.readyState === "loading")
