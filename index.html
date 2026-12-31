@@ -184,6 +184,12 @@ nav.tabs button.sel{color:var(--blue)}
 #incoming .cap{font-size:14px;font-weight:600;margin-top:8px;opacity:.95}
 #dtmfPad{display:grid;grid-template-columns:repeat(3,76px);gap:14px 26px;justify-content:center;margin-top:22px;direction:ltr}
 #dtmfPad button{border:none;border-radius:50%;width:68px;height:68px;margin:auto;background:rgba(255,255,255,.22);color:#fff;font-size:27px;font-weight:700;cursor:pointer}
+#audioMeter{width:min(340px,88vw);margin-top:18px;background:rgba(255,255,255,.14);
+ border-radius:16px;padding:12px 16px;backdrop-filter:blur(8px)}
+#audioMeterTxt{font-size:16px;font-weight:800}
+.meterTrack{height:12px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:9px;direction:ltr}
+#audioMeterFill{height:100%;width:0%;border-radius:99px;background:#30d158;transition:width .18s ease-out}
+#audioDiag{font-size:13.5px;line-height:1.8;opacity:.94;margin-top:8px}
 #incomingMsg{margin-top:16px;font-weight:700;font-size:15px;min-height:22px}
 .modal{position:fixed;inset:0;z-index:70;background:rgba(15,50,90,.45);display:flex;align-items:center;justify-content:center;padding:20px}
 .modal .box{background:#fff;border-radius:20px;padding:22px;width:100%;max-width:400px;text-align:center}
@@ -211,7 +217,7 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="pairwrap">
     <div class="logo">📱</div>
     <h1>ریجستری آیفون</h1>
-    <div class="muted">نسخه ۱٫۱٫۰</div>
+    <div class="muted">نسخه ۱٫۲٫۰</div>
     <p>کد جفت‌سازی را از برنامهٔ گوشی اندروید بگیر و اینجا وارد کن.<br>فقط همین یک بار لازم است.</p>
     <input id="pairCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
            placeholder="XXXX-XXXX-XXXX" maxlength="14">
@@ -226,7 +232,7 @@ nav.tabs button.sel{color:var(--blue)}
   <header>
     <div>
       <h1>ریجستری آیفون</h1>
-      <div class="ver">نسخه ۱٫۱٫۰</div>
+      <div class="ver">نسخه ۱٫۲٫۰</div>
     </div>
     <span id="pill" class="pill"><span class="dot"></span><span id="pillTxt">در انتظار اتصال</span></span>
   </header>
@@ -330,6 +336,11 @@ nav.tabs button.sel{color:var(--blue)}
   <div class="sub" id="incomingSim"></div>
   <div class="sub" id="callStateTxt"></div>
   <div id="callTimer" class="hidden">۰۰:۰۰</div>
+  <div id="audioMeter" class="hidden">
+    <div id="audioMeterTxt">در انتظار رسیدن صدا…</div>
+    <div class="meterTrack"><div id="audioMeterFill"></div></div>
+    <div id="audioDiag"></div>
+  </div>
   <div class="spacer"></div>
   <div id="callGrid">
     <button class="ctl" id="speakerBtn"><span class="ic">🔊</span><span class="lb">بلندگو</span></button>
@@ -607,14 +618,14 @@ const PB = (() => {
 })();
 if (typeof module !== "undefined") module.exports = PB;
 
-/* ===== ریجستری آیفون ۱٫۱٫۰ — iPhone web app (relay protocol) =====
+/* ===== ریجستری آیفون ۱٫۲٫۰ — iPhone web app (relay protocol) =====
  * Hosted as a static page (GitHub Pages); transport is MQTT brokers
  * carrying only encrypted envelopes; nothing else is contacted.
  * Spec: docs/acceptance-1.0.0.md. Pure helpers are exposed as window.RB
  * so web/test-relay.js can unit-test them in Node. */
 "use strict";
 const RB = (() => {
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   const CHUNK_LIMIT = 2800, CHUNK_SIZE = 2400;
   const REQ_TIMEOUT_MS = 12000, PAIR_TIMEOUT_MS = 60000;
   const PING_MS = 8000, CONNECTED_MS = 35000;
@@ -1077,9 +1088,11 @@ const RB = (() => {
       case "sms.send.result": break; // late update after timeout: nothing to do
       case "call.incoming":
         S.lastSeenAt = now; updatePill();
+        talk.userStopped = false;
         S.call = { number: p.number || "", name: p.name || "", state: "ringing", direction: "incoming", simLabel: p.simLabel || "", since: now };
         S.callScreenOpen = true; renderCall(); break;
       case "call.state": {
+        const prevCallState = S.call && S.call.state;
         S.lastSeenAt = now; updatePill();
         if (p.state === "action_sent" || p.state === "action_failed") {
           settleCallAction(p); break;
@@ -1106,12 +1119,31 @@ const RB = (() => {
                        since: (S.call && S.call.since) || now,
                        activeSince: p.state === "active" ? ((S.call && S.call.activeSince) || now) : (S.call && S.call.activeSince) };
         }
-        renderCall(); break;
+        renderCall();
+        // v1.2.0 auto-talk: outgoing dialing/active (and incoming once
+        // active) starts the bridge without a second tap. If it is
+        // already on from the answer/dial tap, re-publish start once
+        // on entering active in case Android was not ready earlier.
+        if (S.call && p.state === "active" && prevCallState !== "active" && talk.on) {
+          // Fresh window for the connected phase: pre-call/dialing
+          // frames must not stop the retry if Android's bridge drops
+          // when the call actually connects.
+          talk.framesReceived = 0; talk.lastFrameAt = 0; talk.remoteLevel = 0;
+          talk.startedAt = Date.now(); startAudioTimers(); updateAudioMeter();
+          publish("audio.bridge.start", {}).catch(() => {});
+        }
+        else if (shouldAutoStartTalk(S.call, talk)) startTalk({ auto: true });
+        break;
       }
       case "audio.bridge.frame": playRemoteFrame(p); break;
       case "audio.bridge.state":
-        if (p.error) { toast(esc(p.error), ""); stopTalk(true); }
-        else if (p.message && talk.on) toast(esc(p.message), "");
+        if (p.error) {
+          // v1.2.0: an Android-side error (e.g. its mic permission)
+          // must NOT kill listening: keep talk on, show the reason on
+          // the meter and let the 5 s auto-republish retry start.
+          talk.lastError = String(p.error);
+          if (talk.on) { toast(esc(p.error), ""); updateAudioMeter(); }
+        } else if (p.message && talk.on) toast(esc(p.message), "");
         break;
       case "notification.received":
         toast("<b>" + esc(p.title || "اعلان") + "</b>", p.text || ""); break;
@@ -1138,8 +1170,9 @@ const RB = (() => {
         S.call = { number: p.number || "", state: "dialing", direction: "outgoing",
                    simLabel: p.simLabel || "", since: Date.now(), verified: true };
       renderCall();
+      if (shouldAutoStartTalk(S.call, talk)) startTalk({ auto: true });
     } else if (p.status === "failed") {
-      S.call = null; renderCall();
+      S.call = null; stopTalk(true); renderCall();
     }
   }
   let callEndedWaiters = [];
@@ -1420,7 +1453,8 @@ const RB = (() => {
     const c = S.call, scr = $("incoming"), bar = $("activeBar");
     if (!scr || !bar) return;
     clearInterval(callTick); callTick = null;
-    if (!c) { scr.classList.add("hidden"); bar.classList.add("hidden"); return; }
+    if (!c) { scr.classList.add("hidden"); bar.classList.add("hidden");
+      const m = $("audioMeter"); if (m) m.classList.add("hidden"); return; }
     const ringing = c.state === "ringing";
     const who = c.name || c.number || "شمارهٔ ناشناس";
     $("incomingWho").textContent = who;
@@ -1446,6 +1480,7 @@ const RB = (() => {
     const showScreen = ringing || S.callScreenOpen;
     scr.classList.toggle("hidden", !showScreen);
     bar.classList.toggle("hidden", showScreen);
+    updateAudioMeter();
     $("activeWho").textContent = who;
     $("activeState").textContent = label + (c.simLabel ? " · " + c.simLabel : "");
   }
@@ -1498,12 +1533,17 @@ const RB = (() => {
     $("confirmText").innerHTML =
       "<div class='muted'>با " + esc(simName(S.simSlot)) + " تماس گرفته شود؟</div>" +
       "<div class='num ltr'>" + esc(number) + "</div>" +
-      "<div class='muted' style='font-size:14px'>بعد از وصل شدن، با دکمهٔ «صحبت با آیفون» روی همین گوشی حرف بزن.</div>";
+      "<div class='muted' style='font-size:14px'>صدا خودکار روی همین آیفون وصل می‌شود؛ لازم نیست دکمهٔ دیگری بزنی.</div>";
     $("confirmModal").classList.remove("hidden");
   }
   async function dial() {
     const number = $("dialNum").value.trim();
     $("confirmModal").classList.add("hidden");
+    // v1.2.0: this tap is the user gesture iOS needs to unlock
+    // AudioContext + microphone, so start talk NOW (pre-call) rather
+    // than waiting for the active event, which has no gesture.
+    talk.userStopped = false;
+    startTalk({ auto: true, preCall: true });
     const done = busy($("dialBtn"), "در حال تماس…");
     setMsg("callMsg", "", "");
     try {
@@ -1513,8 +1553,9 @@ const RB = (() => {
         S.callScreenOpen = true; renderCall();
         setMsg("callMsg", "تماس با " + (p.simLabel || simName(S.simSlot)) + " شروع شد.", "ok");
       }
-      else setMsg("callMsg", p.error || "تماس شروع نشد؛ شماره و آنتن گوشی اندروید را بررسی کن.", "err");
-    } catch (e) { setMsg("callMsg", e.message, "err"); }
+      else { stopTalk(true);
+        setMsg("callMsg", p.error || "تماس شروع نشد؛ شماره و آنتن گوشی اندروید را بررسی کن.", "err"); }
+    } catch (e) { stopTalk(true); setMsg("callMsg", e.message, "err"); }
     finally { done(); }
   }
   async function checkConnection() {
@@ -1545,7 +1586,7 @@ const RB = (() => {
       const ok = await callAction(type);
       if (ok) {
         $("incomingMsg").textContent = okText;
-        if (type === "call.reject") { S.call = null; S.callScreenOpen = false; renderCall(); }
+        if (type === "call.reject") { S.call = null; S.callScreenOpen = false; stopTalk(true); renderCall(); }
         else if (S.call) { S.call.state = "active"; S.call.activeSince = Date.now(); S.callScreenOpen = true; renderCall(); }
       } else $("incomingMsg").textContent = "انجام نشد؛ دوباره تلاش کن.";
     } catch (e) { $("incomingMsg").textContent = e.message; }
@@ -1553,7 +1594,7 @@ const RB = (() => {
   }
 
 
-  /* ---------- talk on iPhone (experimental acoustic bridge) ----------
+  /* ---------- talk on iPhone (acoustic bridge, auto-start v1.2.0) ----------
    * Android 1.0.6 already implements audio.bridge.start/stop/frame:
    * speakerphone + mic capture there, PCM16 16 kHz frames inside the
    * encrypted relay. This adds the iPhone half: getUserMedia (HTTPS
@@ -1561,7 +1602,105 @@ const RB = (() => {
    * playback in. Quality is acoustic: echo/delay possible, Android
    * phone should sit in a quiet place. Never recorded. */
   const talk = { on: false, muted: false, speaker: false, starting: false, ctx: null, stream: null,
-                 node: null, gain: null, playAt: 0, buf: [] };
+                 node: null, srcNode: null, gain: null, limiter: null, playAt: 0, buf: [],
+                 listenOnly: false, micOn: false, userStopped: false, gen: 0,
+                 framesReceived: 0, lastFrameAt: 0, startedAt: 0, remoteLevel: 0,
+                 lastError: "", republishTimer: null, meterTimer: null };
+  /* ----- v1.2.0 pure audio helpers (unit-tested) ----- */
+  const AUDIO_GAIN_DEFAULT = 1.8, AUDIO_GAIN_SPEAKER = 2.6, AUDIO_GAIN_MAX = 3;
+  const AUDIO_REPUBLISH_MS = 5000, AUDIO_NO_FRAME_MS = 4000;
+  const clampGain = (v) => Math.max(0, Math.min(AUDIO_GAIN_MAX, Number(v) || 0));
+  // RMS/peak of one PCM frame -> 0..1 meter level (speech RMS ~0.03-0.25).
+  function frameLevel(samples) {
+    if (!samples || !samples.length) return { rms: 0, peak: 0, level: 0 };
+    let sum = 0, peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const v = Math.abs(samples[i] || 0); sum += v * v; if (v > peak) peak = v;
+    }
+    const rms = Math.sqrt(sum / samples.length);
+    return { rms, peak, level: Math.max(0, Math.min(1, Math.max(rms * 4, peak * 0.9))) };
+  }
+  const smoothLevel = (prev, next) =>
+    Math.max(0, Math.min(1, Math.max(next || 0, (prev || 0) * 0.82)));
+  // off | waiting (<4 s, no frames yet) | receiving | none (>=4 s silence)
+  function audioDiagState(t, now) {
+    if (!t || !t.on) return "off";
+    const at = now || Date.now();
+    if (t.framesReceived > 0 && at - (t.lastFrameAt || 0) < AUDIO_NO_FRAME_MS)
+      return "receiving";
+    const since = t.framesReceived > 0 ? (t.lastFrameAt || t.startedAt || at)
+                                       : (t.startedAt || at);
+    return at - since >= AUDIO_NO_FRAME_MS ? "none" : "waiting";
+  }
+  function audioDiagText(state, t) {
+    t = t || {};
+    if (state === "receiving")
+      return { title: "🔊 صدا در حال دریافت است",
+               diag: t.listenOnly
+                 ? "میکروفون آیفون وصل نیست؛ فقط می‌شنوی. برای حرف زدن، در تنظیمات سافاری اجازهٔ میکروفون را بده."
+                 : "" };
+    if (state === "none")
+      return { title: "🔇 صدایی نمی‌رسد",
+               diag: (t.lastError ? t.lastError + " " : "") +
+                 "در برنامهٔ اندروید مجوز میکروفون را بده، گوشی اندروید را از حالت بی‌صدا دربیار و صدای بلندگویش را زیاد کن؛ درخواست صدا هر ۵ ثانیه خودکار تکرار می‌شود." };
+    if (state === "waiting")
+      return { title: "در انتظار رسیدن صدا…",
+               diag: t.listenOnly ? "میکروفون آیفون وصل نیست؛ فقط شنیدن روشن است." : "" };
+    return { title: "صدای تماس خاموش است",
+             diag: "برای شنیدن و حرف زدن با آیفون، دکمهٔ «صحبت با آیفون» را بزن." };
+  }
+  // Auto-start only once a call is actually going (never while ringing:
+  // incoming auto-start happens on the answer tap itself) and never
+  // after the user manually stopped talk for this call.
+  function shouldAutoStartTalk(call, t) {
+    return !!(call && t && !t.on && !t.starting && !t.userStopped &&
+      ["dialing", "connecting", "active"].includes(call.state));
+  }
+  const unrefTimer = (id) => { if (id && typeof id.unref === "function") id.unref(); return id; };
+  function updateAudioMeter() {
+    const box = $("audioMeter"); if (!box) return;
+    const show = !!(S.call && S.call.state !== "ringing");
+    box.classList.toggle("hidden", !show);
+    if (!show) return;
+    const state = audioDiagState(talk, Date.now());
+    const txt = audioDiagText(state, talk);
+    const title = $("audioMeterTxt"), diag = $("audioDiag"), fill = $("audioMeterFill");
+    if (title) title.textContent = txt.title;
+    if (diag) diag.textContent = txt.diag;
+    if (fill && fill.style)
+      fill.style.width = Math.round((state === "receiving" ? talk.remoteLevel : 0) * 100) + "%";
+  }
+  function renderTalkBtn() {
+    const b = $("talkBtn"); if (!b) return;
+    b.innerHTML = talk.on
+      ? '<span class="ic">⏹️</span><span class="lb">' +
+        (talk.listenOnly ? "فقط شنیدن؛ قطع کن" : "قطع صحبت") + "</span>"
+      : '<span class="ic">🎙️</span><span class="lb">صحبت با آیفون</span>';
+    b.classList.toggle("sel", talk.on);
+  }
+  // Create/resume the output chain. Called synchronously inside the
+  // answer/dial tap so iOS unlocks playback; gain 1.8 default into a
+  // DynamicsCompressor acting as a limiter so loud frames do not clip.
+  function ensureAudioCtx() {
+    if (!talk.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { talk.ctx = new AC(); } catch { return null; }
+    }
+    if (!talk.gain) {
+      talk.gain = talk.ctx.createGain();
+      talk.gain.gain.value = clampGain(talk.speaker ? AUDIO_GAIN_SPEAKER : AUDIO_GAIN_DEFAULT);
+      if (talk.ctx.createDynamicsCompressor) {
+        talk.limiter = talk.ctx.createDynamicsCompressor();
+        talk.limiter.threshold.value = -12; talk.limiter.knee.value = 6;
+        talk.limiter.ratio.value = 20; talk.limiter.attack.value = 0.003;
+        talk.limiter.release.value = 0.25;
+        talk.gain.connect(talk.limiter); talk.limiter.connect(talk.ctx.destination);
+      } else talk.gain.connect(talk.ctx.destination);
+    }
+    if (talk.ctx.resume) talk.ctx.resume().catch(() => {});
+    return talk.ctx;
+  }
   function pcmToB64(samples) {
     const bytes = new Uint8Array(samples.length * 2);
     const dv = new DataView(bytes.buffer);
@@ -1580,9 +1719,18 @@ const RB = (() => {
     return out;
   }
   function playRemoteFrame(p) {
-    if (!talk.on || !talk.ctx || !p.pcm) return;
+    if (!talk.on || !p.pcm) return;
     const samples = b64ToPcm(p.pcm);
     if (!samples.length) return;
+    // Track reception even before/without a playable context so the
+    // meter + diagnostic reflect what actually arrived.
+    talk.framesReceived += 1;
+    talk.lastFrameAt = Date.now();
+    talk.remoteLevel = smoothLevel(talk.remoteLevel, frameLevel(samples).level);
+    if (talk.republishTimer) { clearInterval(talk.republishTimer); talk.republishTimer = null; }
+    updateAudioMeter();
+    if (!talk.ctx) return;
+    if (talk.ctx.resume) talk.ctx.resume().catch(() => {});
     const buf = talk.ctx.createBuffer(1, samples.length, 16000);
     buf.copyToChannel(samples, 0);
     const src = talk.ctx.createBufferSource(); src.buffer = buf;
@@ -1592,53 +1740,107 @@ const RB = (() => {
     const t = Math.max(talk.ctx.currentTime + 0.05, talk.playAt);
     src.start(t); talk.playAt = t + buf.duration;
   }
-  async function startTalk() {
-    if (talk.on || talk.starting) return;
-    if (!S.call) return toast("اول تماس باید برقرار باشد.", "");
-    talk.starting = true;
-    try {
-      talk.stream = await navigator.mediaDevices.getUserMedia(
-        { audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch {
-      talk.starting = false;
-      return toast("دسترسی به میکروفون آیفون داده نشد؛ در تنظیمات سافاری اجازهٔ میکروفون را بده.", "");
-    }
-    talk.starting = false;
-    talk.ctx = talk.ctx || new (window.AudioContext || window.webkitAudioContext)();
-    await talk.ctx.resume().catch(() => {});
-    talk.playAt = 0; talk.buf = []; talk.on = true; talk.muted = false;
-    talk.gain = talk.ctx.createGain();
-    talk.gain.gain.value = talk.speaker ? 2.2 : 1;
-    talk.gain.connect(talk.ctx.destination);
-    const src = talk.ctx.createMediaStreamSource(talk.stream);
-    const node = talk.ctx.createScriptProcessor(4096, 1, 1);
-    talk.node = node;
-    node.onaudioprocess = (e) => {
-      if (!talk.on || talk.muted) return;
-      const input = e.inputBuffer.getChannelData(0);
-      const ratio = talk.ctx.sampleRate / 16000;
-      for (let i = 0; i < input.length; i += ratio)
-        talk.buf.push(input[Math.floor(i)]);
-      if (talk.buf.length >= 1600) { // 100 ms batch: relay-friendly
-        const frame = talk.buf.splice(0, 1600);
-        publish("audio.bridge.frame",
-          { pcm: pcmToB64(frame), sampleRate: 16000 }).catch(() => {});
+  function startAudioTimers() {
+    if (talk.republishTimer) clearInterval(talk.republishTimer);
+    // Android may start late (or refuse until its mic permission /
+    // speaker route is ready): re-ask every 5 s until frames arrive.
+    talk.republishTimer = unrefTimer(setInterval(() => {
+      if (!talk.on || talk.framesReceived > 0) {
+        clearInterval(talk.republishTimer); talk.republishTimer = null; return;
       }
-    };
-    src.connect(node); node.connect(talk.ctx.destination);
+      publish("audio.bridge.start", {}).catch(() => {});
+    }, AUDIO_REPUBLISH_MS));
+    if (talk.meterTimer) clearInterval(talk.meterTimer);
+    talk.meterTimer = unrefTimer(setInterval(() => {
+      if (!talk.on) { clearInterval(talk.meterTimer); talk.meterTimer = null; return; }
+      if (Date.now() - talk.lastFrameAt > 300) talk.remoteLevel *= 0.7;
+      updateAudioMeter();
+    }, 250));
+  }
+  /* Start listening (+ mic if allowed). Listen and mic are separate:
+   * a denied/absent iPhone microphone must never abort listening —
+   * that was the v1.1.0 "no call audio" bug. opts: {auto, preCall}. */
+  async function startTalk(opts) {
+    opts = opts || {};
+    if (talk.on) { // already listening: make sure Android knows too
+      ensureAudioCtx();
+      publish("audio.bridge.start", {}).catch(() => {});
+      return true;
+    }
+    if (talk.starting) return false;
+    if (!S.call && !opts.preCall) {
+      if (!opts.auto) toast("اول تماس باید برقرار باشد.", "");
+      return false;
+    }
+    talk.userStopped = false;
+    talk.starting = true;
+    const gen = ++talk.gen;
+    // Synchronous in the tap: unlock playback first, then ask for mic.
+    ensureAudioCtx();
+    let stream = null;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+        throw new Error("no getUserMedia");
+      stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch { stream = null; } // -> listen-only, do NOT abort
+    talk.starting = false;
+    if (gen !== talk.gen) { // call ended / stopped while asking
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    talk.stream = stream;
+    talk.micOn = !!stream;
+    talk.listenOnly = !stream;
+    talk.playAt = 0; talk.buf = []; talk.muted = false;
+    talk.framesReceived = 0; talk.lastFrameAt = 0; talk.remoteLevel = 0;
+    talk.lastError = ""; talk.startedAt = Date.now(); talk.on = true;
+    ensureAudioCtx();
+    if (stream && talk.ctx) {
+      try {
+        const src = talk.ctx.createMediaStreamSource(stream);
+        const node = talk.ctx.createScriptProcessor(4096, 1, 1);
+        talk.srcNode = src; talk.node = node;
+        node.onaudioprocess = (e) => {
+          if (!talk.on || talk.muted) return;
+          const input = e.inputBuffer.getChannelData(0);
+          const ratio = talk.ctx.sampleRate / 16000;
+          for (let i = 0; i < input.length; i += ratio)
+            talk.buf.push(input[Math.floor(i)]);
+          if (talk.buf.length >= 1600) { // 100 ms batch: relay-friendly
+            const frame = talk.buf.splice(0, 1600);
+            publish("audio.bridge.frame",
+              { pcm: pcmToB64(frame), sampleRate: 16000 }).catch(() => {});
+          }
+        };
+        src.connect(node); node.connect(talk.ctx.destination);
+      } catch { talk.micOn = false; talk.listenOnly = true; }
+    }
     publish("audio.bridge.start", {}).catch(() => {});
-    $("talkBtn").innerHTML = '<span class="ic">⏹️</span><span class="lb">قطع صحبت</span>'; $("talkBtn").classList.add("sel");
-    toast("🎙️ صحبت با آیفون روشن شد؛ گوشی اندروید روی بلندگو می‌رود. کیفیت آزمایشی است و ممکن است پژواک داشته باشد؛ گوشی اندروید را در جای ساکت بگذار.", "");
+    startAudioTimers();
+    renderTalkBtn(); updateAudioMeter();
+    if (talk.listenOnly)
+      toast("🎧 فقط شنیدن روشن شد؛ دسترسی میکروفون آیفون داده نشد، پس صدای طرف مقابل را می‌شنوی ولی او صدای تو را نمی‌شنود. در تنظیمات سافاری اجازهٔ میکروفون را بده.", "");
+    else if (!opts.auto)
+      toast("🎙️ صحبت با آیفون روشن شد؛ گوشی اندروید روی بلندگو می‌رود. گوشی اندروید را در جای ساکت بگذار.", "");
+    return true;
   }
   function stopTalk(silent) {
-    if (!talk.on) return;
-    talk.on = false;
-    publish("audio.bridge.stop", {}).catch(() => {});
+    talk.gen += 1; // cancel any in-flight startTalk
+    if (!silent) talk.userStopped = true; // manual stop: no auto-restart this call
+    else talk.userStopped = false;        // call over: next call auto-starts again
+    const wasOn = talk.on || talk.starting;
+    talk.on = false; talk.starting = false;
+    talk.listenOnly = false; talk.micOn = false;
+    talk.framesReceived = 0; talk.lastFrameAt = 0; talk.remoteLevel = 0;
+    if (talk.republishTimer) { clearInterval(talk.republishTimer); talk.republishTimer = null; }
+    if (talk.meterTimer) { clearInterval(talk.meterTimer); talk.meterTimer = null; }
+    if (wasOn) publish("audio.bridge.stop", {}).catch(() => {});
     if (talk.node) { try { talk.node.disconnect(); } catch {} talk.node = null; }
+    if (talk.srcNode) { try { talk.srcNode.disconnect(); } catch {} talk.srcNode = null; }
     if (talk.stream) { talk.stream.getTracks().forEach((t) => t.stop()); talk.stream = null; }
-    const b = $("talkBtn");
-    if (b) { b.innerHTML = '<span class="ic">🎙️</span><span class="lb">صحبت با آیفون</span>'; b.classList.remove("sel"); }
-    if (!silent) toast("صحبت با آیفون خاموش شد.", "");
+    renderTalkBtn(); updateAudioMeter();
+    if (!silent && wasOn) toast("صحبت با آیفون خاموش شد.", "");
   }
 
   const DTMF = { "1":[697,1209],"2":[697,1336],"3":[697,1477],"4":[770,1209],
@@ -1651,7 +1853,7 @@ const RB = (() => {
       samples.push(0.35 * Math.sin(2 * Math.PI * f[0] * t) + 0.35 * Math.sin(2 * Math.PI * f[1] * t)); }
     if (talk.on) publish("audio.bridge.frame",
       { pcm: pcmToB64(samples), sampleRate: 16000 }).catch(() => {});
-    else toast("برای فرستادن کلید، اول «صحبت با آیفون» را روشن کن تا صدای کلید به گوشی اندروید برسد.", "");
+    else toast("صدای تماس خاموش است؛ اول «صحبت با آیفون» را روشن کن تا صدای کلید به گوشی اندروید برسد.", "");
     if (talk.ctx) { // audible feedback on iPhone too
       const buf = talk.ctx.createBuffer(1, samples.length, 16000);
       buf.copyToChannel(Float32Array.from(samples), 0);
@@ -1661,7 +1863,7 @@ const RB = (() => {
   }
   function toggleSpeaker() {
     talk.speaker = !talk.speaker;
-    if (talk.gain) talk.gain.gain.value = talk.speaker ? 2.2 : 1;
+    if (talk.gain) talk.gain.gain.value = clampGain(talk.speaker ? AUDIO_GAIN_SPEAKER : AUDIO_GAIN_DEFAULT);
     // Android side: playback volume of your voice on its speaker.
     publish("audio.bridge.state", { volume: talk.speaker ? 1 : 0.6 }).catch(() => {});
     const b = $("speakerBtn");
@@ -1758,11 +1960,18 @@ const RB = (() => {
     $("confirmNo").onclick = () => $("confirmModal").classList.add("hidden");
     $("confirmYes").onclick = dial;
     // incoming / active call
-    $("answerBtn").onclick = (e) => incomingAction("call.answer", e.currentTarget, "پاسخ داده شد؛ صدا روی گوشی اندروید است.");
+    $("answerBtn").onclick = (e) => {
+      // v1.2.0: start talk in this very tap (gesture unlocks iOS
+      // audio + mic); do not wait for the active event.
+      talk.userStopped = false;
+      startTalk({ auto: true });
+      incomingAction("call.answer", e.currentTarget, "پاسخ داده شد؛ صدا خودکار روی آیفون وصل می‌شود.");
+    };
     $("rejectBtn").onclick = (e) => incomingAction("call.reject", e.currentTarget, "تماس رد شد.");
     $("talkBtn").onclick = () => talk.on ? stopTalk(false) : startTalk();
     $("muteBtn").onclick = () => {
-      if (!talk.on) return toast("بی‌صدا وقتی کار می‌کند که «صحبت با آیفون» روشن باشد.", "");
+      if (!talk.on) return toast("بی‌صدا وقتی کار می‌کند که صدای تماس روشن باشد.", "");
+      if (talk.listenOnly) return toast("میکروفون آیفون وصل نیست؛ فقط می‌شنوی، پس چیزی برای بی‌صدا کردن نیست.", "");
       talk.muted = !talk.muted;
       $("muteBtn").innerHTML = talk.muted ? '<span class="ic">🎙️</span><span class="lb">صدا وصل شود</span>' : '<span class="ic">🔇</span><span class="lb">بی‌صدا</span>';
       $("muteBtn").classList.toggle("sel", talk.muted);
@@ -1844,7 +2053,11 @@ const RB = (() => {
            mqttConnect, mqttSubscribe, mqttPublish, mqttParse, BROKERS,
            sealPair, openPair, chunkMessage, createAssembler, hex, faNum,
            handleEvent, pcmToB64, b64ToPcm, loadStored, storePairing, fmtDur, DTMF, renderCall,
-           persistPairing, isStandalone, _mq: MQ, _state: S, _talk: talk };
+           persistPairing, isStandalone, _mq: MQ, _state: S, _talk: talk,
+           startTalk, stopTalk, playRemoteFrame, frameLevel, smoothLevel,
+           clampGain, audioDiagState, audioDiagText, shouldAutoStartTalk,
+           AUDIO_GAIN_DEFAULT, AUDIO_GAIN_SPEAKER, AUDIO_GAIN_MAX,
+           AUDIO_REPUBLISH_MS, AUDIO_NO_FRAME_MS };
 })();
 if (typeof window !== "undefined") window.RB = RB;
 </script>
